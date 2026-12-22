@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <title>Wriiter — app icon</title>
+  <!-- The small-size cut in white on an accent tile, centred and scaled to
+       0.856. The source for public/icon-*.png and apple-touch-icon.png. -->
+  <rect width="256" height="256" rx="57.6" fill="#9a6a33"/>
+  <g fill="#ffffff" transform="translate(18 22.3) scale(0.856)">
+    <circle cx="73" cy="60" r="29"/>
+    <rect x="45" y="112" width="56" height="104"/>
+    <circle cx="185" cy="60" r="29"/>
+    <rect x="157" y="112" width="56" height="92"/>
+  </g>
+</svg>

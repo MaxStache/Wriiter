@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <title>Wriiter</title>
+  <!-- The ii of Wriiter as two voices: stems of unequal length hanging from a
+       common line, the way two speeches print side by side.
+       Dots overshoot the stem width by 2, because a circle reads smaller than a
+       square of the same measure. The pair is shifted 3 right and 1 down: the
+       longer left stem carries more weight, so the bounding box and the centre
+       of mass disagree, and the mark is balanced between the two. -->
+  <g fill="#000000">
+    <circle cx="79" cy="61" r="24"/>
+    <rect x="56" y="99" width="46" height="116"/>
+    <circle cx="183" cy="61" r="24"/>
+    <rect x="160" y="99" width="46" height="84"/>
+  </g>
+</svg>

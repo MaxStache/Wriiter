@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <title>Wriiter — small sizes</title>
+  <!-- The favicon cut. Heavier stems and a wider gap under each dot so the two
+       forms stay apart at 16px, and the difference in stem length narrowed to
+       12 — at this size it no longer reads as two speeches, it only drags the
+       mark off balance to the left. -->
+  <g fill="#000000">
+    <circle cx="73" cy="60" r="29"/>
+    <rect x="45" y="112" width="56" height="104"/>
+    <circle cx="185" cy="60" r="29"/>
+    <rect x="157" y="112" width="56" height="92"/>
+  </g>
+</svg>
