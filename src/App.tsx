@@ -198,6 +198,8 @@ export default function App() {
         onDelete={remove}
         onTutorial={startTutorial}
         offerTutorial={!library.settings.tutorialSeen}
+        theme={theme}
+        onToggleTheme={toggle}
         onToggleOpenLast={() =>
           remember(library.settings.lastScriptId, !library.settings.openLastOnLaunch)
         }

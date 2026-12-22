@@ -8,11 +8,12 @@ import { stepZoom } from '../lib/zoom';
 import SceneNavigator from './SceneNavigator';
 import ScriptEditor from './ScriptEditor';
 import InfoBar from './InfoBar';
-import ScriptSettings from './ScriptSettings';
+import SettingsSheet from './SettingsSheet';
 import ShortcutsSheet from './ShortcutsSheet';
 import TopBar from './TopBar';
 import type { ElementActions } from './ScriptElementView';
 import { usePersistedFlag } from '../hooks/usePersistedFlag';
+import { getKeymap, matchAction } from '../lib/keymap';
 import { useScript } from '../hooks/useScript';
 import type { Theme } from '../hooks/useTheme';
 import {
@@ -50,6 +51,12 @@ interface EditorProps {
 }
 
 type SaveState = 'saved' | 'dirty' | 'saving';
+
+/** A key press as plain data, so it can be matched with a modifier changed. */
+function pick(event: KeyboardEvent) {
+  const { key, code, metaKey, ctrlKey, altKey, shiftKey } = event;
+  return { key, code, metaKey, ctrlKey, altKey, shiftKey };
+}
 
 /** Debounce for the background save to IndexedDB. */
 const AUTOSAVE_MS = 800;
@@ -421,85 +428,74 @@ export default function Editor({
         return;
       }
 
-      if (event.altKey && !event.metaKey && !event.ctrlKey) {
-        if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
-          event.preventDefault();
-          const step = event.key === 'ArrowDown' ? 1 : -1;
-          if (event.shiftKey) moveCurrentScene(step);
-          else jumpScene(step);
+      let command = matchAction(getKeymap(), event);
+      // ⇧ with the go-to keys steps back through matches while find is open.
+      if (!command && event.shiftKey && findOpenRef.current) {
+        const unshifted = matchAction(getKeymap(), { ...pick(event), shiftKey: false });
+        if (unshifted === 'goTo') command = unshifted;
+      }
+      if (!command) return;
+
+      // Undo, redo and the line types are handled by the line itself.
+      if (command === 'undo' || command === 'redo' || command.startsWith('type')) return;
+
+      event.preventDefault();
+      switch (command) {
+        case 'shortcuts':
+          setShortcutsOpen((open) => !open);
+          return;
+        case 'toggleDual': {
+          const id = focusedIdRef.current;
+          if (id) dispatch({ kind: 'toggleDual', id });
+          return;
         }
-        return;
-      }
-
-      if (!(event.metaKey || event.ctrlKey) || event.altKey) return;
-      const key = event.key.toLowerCase();
-
-      if (key === '/' || event.key === '?') {
-        event.preventDefault();
-        setShortcutsOpen((open) => !open);
-        return;
-      }
-
-      if (key === 'd') {
-        event.preventDefault();
-        const id = focusedIdRef.current;
-        if (id) dispatch({ kind: 'toggleDual', id });
-        return;
-      }
-
-      if (key === 'f') {
-        event.preventDefault();
-        setFindOpen(true);
-        return;
-      }
-
-      if (key === 'g') {
-        event.preventDefault();
-        // While find is open ⌘G means what it means everywhere else — the next
-        // match. With no search running it opens the page jump instead.
-        if (findOpenRef.current) gotoMatch(event.shiftKey ? -1 : 1);
-        else setGotoOpen(true);
-        return;
-      }
-
-      // ⌘- / ⌘+ step the page, ⌘0 fits it. These are the browser's own zoom
-      // keys, taken over deliberately: in a page-based editor they should
-      // scale the sheet, not the chrome around it.
-      if (key === '-' || key === '_') {
-        event.preventDefault();
-        setZoom(stepZoom(zoomRef.current, -1));
-        return;
-      }
-      if (key === '=' || key === '+') {
-        event.preventDefault();
-        setZoom(stepZoom(zoomRef.current, 1));
-        return;
-      }
-      if (key === '0') {
-        event.preventDefault();
-        setZoom('fit');
-        return;
-      }
-
-      if (key === 'e') {
-        event.preventDefault();
-        void runExport('pdf');
-        return;
-      }
-
-      if (key === 's') {
-        event.preventDefault();
-        void saveFile(event.shiftKey);
-        return;
-      }
-      if (event.shiftKey) return;
-
-      if (key === 'b') {
-        event.preventDefault();
-        toggleScenes();
-      } else if (key === 'j') {
-        event.preventDefault();
-        toggleMetrics();
+        case 'find':
+          setFindOpen(true);
+          return;
+        case 'goTo':
+          // While find is open this means what it means everywhere else — the
+          // next match, or with ⇧ the previous one. Otherwise, the page jump.
+          if (findOpenRef.current) gotoMatch(event.shiftKey ? -1 : 1);
+          else setGotoOpen(true);
+          return;
+        case 'prevScene':
+          jumpScene(-1);
+          return;
+        case 'nextScene':
+          jumpScene(1);
+          return;
+        case 'moveSceneUp':
+          moveCurrentScene(-1);
+          return;
+        case 'moveSceneDown':
+          moveCurrentScene(1);
+          return;
+        // The browser's own zoom keys by default, taken over deliberately: in
+        // a page-based editor they should scale the sheet, not the chrome.
+        case 'zoomOut':
+          setZoom(stepZoom(zoomRef.current, -1));
+          return;
+        case 'zoomIn':
+          setZoom(stepZoom(zoomRef.current, 1));
+          return;
+        case 'zoomFit':
+          setZoom('fit');
+          return;
+        case 'exportPdf':
+          void runExport('pdf');
+          return;
+        case 'save':
+          void saveFile(false);
+          return;
+        case 'saveAs':
+          void saveFile(true);
+          return;
+        case 'scenes':
+          toggleScenes();
+          return;
+        case 'infoBar':
+          toggleMetrics();
+          return;
       }
     }
 
@@ -641,8 +637,10 @@ export default function Editor({
       )}
 
       {settingsOpen && (
-        <ScriptSettings
+        <SettingsSheet
           script={script}
+          theme={theme}
+          onToggleTheme={onToggleTheme}
           typewriter={typewriter}
           onToggleTypewriter={toggleTypewriter}
           spellcheck={spellcheck}

@@ -5,6 +5,7 @@ import { IconDocument, IconGear, IconHome, IconMoon, IconPanel, IconSun } from '
 import { FORMATS } from '../lib/export';
 import type { ExportFormat } from '../lib/export';
 import type { Theme } from '../hooks/useTheme';
+import { hint, useKeymap } from '../hooks/useKeymap';
 
 interface TopBarProps {
   title: string;
@@ -40,6 +41,7 @@ export default function TopBar({
   onExport,
 }: TopBarProps) {
   const [menuOpen, setMenuOpen] = useState(false);
+  const keymap = useKeymap();
   const menu = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -68,7 +70,7 @@ export default function TopBar({
         <button
           className={scenesOpen ? 'action action--on' : 'action'}
           onClick={onToggleScenes}
-          title="Show or hide the scene list (Cmd+B)"
+          title={`Show or hide the scene list${hint(keymap, 'scenes')}`}
           aria-pressed={scenesOpen}
         >
           <IconPanel />
@@ -96,7 +98,7 @@ export default function TopBar({
           <button
             className="action action--primary"
             onClick={() => setMenuOpen((open) => !open)}
-            title="Export this script (Cmd+E for PDF)"
+            title={`Export this script${hint(keymap, 'exportPdf')}`}
             aria-haspopup="menu"
             aria-expanded={menuOpen}
           >

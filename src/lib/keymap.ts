@@ -296,6 +296,13 @@ export function comboLabel(combo: string, mac = IS_MAC): string {
   return comboKeys(combo, mac).join(mac ? '' : '+');
 }
 
+/** The same combo with ⇧ added, as ⇧ reverses "go to" while finding. */
+export function withShift(combo: string): string {
+  if (combo.includes('Shift+')) return combo;
+  const at = combo.endsWith('++') ? combo.length - 1 : combo.lastIndexOf('+') + 1;
+  return `${combo.slice(0, at)}Shift+${combo.slice(at)}`;
+}
+
 export function actionInfo(id: ActionId): ActionInfo {
   return BY_ID.get(id)!;
 }

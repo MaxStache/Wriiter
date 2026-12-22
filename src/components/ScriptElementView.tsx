@@ -12,6 +12,7 @@ import {
   completeSceneHeading,
   normalizeTyping,
 } from '../lib/elementRules';
+import { TYPE_ACTIONS, getKeymap, matchAction } from '../lib/keymap';
 import type { PageSlice } from '../lib/paginate';
 import type { ElementType, ScriptElement } from '../lib/types';
 
@@ -156,16 +157,24 @@ function ScriptElementView({ slice, element: el, actions, spellcheck }: Props) {
 
     const collapsed = start === end;
 
-    if (modifier && event.key.toLowerCase() === 'z') {
+    // The commands that belong to a line. The rest are the editor's.
+    const command = matchAction(getKeymap(), event.nativeEvent);
+    if (command === 'undo' || command === 'redo') {
       event.preventDefault();
-      if (event.shiftKey) actions.redo();
+      if (command === 'redo') actions.redo();
       else actions.undo();
       return;
     }
-
-    if (modifier && /^[1-7]$/.test(event.key)) {
+    const typeIndex = command ? TYPE_ACTIONS.indexOf(command) : -1;
+    if (typeIndex >= 0) {
       event.preventDefault();
-      actions.setType(el.id, TYPE_SHORTCUTS[Number(event.key) - 1]);
+      actions.setType(el.id, TYPE_SHORTCUTS[typeIndex]);
+      return;
+    }
+    // With undo moved elsewhere, ⌘Z must still not reach the browser: its own
+    // undo would rewrite the line behind the script's back.
+    if (!command && modifier && event.key.toLowerCase() === 'z') {
+      event.preventDefault();
       return;
     }
 

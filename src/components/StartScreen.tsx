@@ -1,5 +1,9 @@
 import { useState } from 'react';
-import { Mark } from './icons';
+import { IconGear, Mark } from './icons';
+import SettingsSheet from './SettingsSheet';
+import ShortcutsSheet from './ShortcutsSheet';
+import { usePersistedFlag } from '../hooks/usePersistedFlag';
+import type { Theme } from '../hooks/useTheme';
 import { PAGE_H, PAGE_W } from '../lib/layout';
 import { pageCount } from '../lib/paginate';
 import type { ScriptRecord } from '../lib/storage';
@@ -17,6 +21,8 @@ interface StartScreenProps {
   onTutorial: () => void;
   /** First ever launch: the guided scene is offered rather than just listed. */
   offerTutorial: boolean;
+  theme: Theme;
+  onToggleTheme: () => void;
 }
 
 /**
@@ -49,8 +55,15 @@ export default function StartScreen({
   onToggleOpenLast,
   onTutorial,
   offerTutorial,
+  theme,
+  onToggleTheme,
 }: StartScreenProps) {
   const [confirming, setConfirming] = useState<string | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  // The same keys the editor reads, so a change here is there when you open a script.
+  const [typewriter, toggleTypewriter] = usePersistedFlag('wriiter.typewriter', false);
+  const [spellcheck, toggleSpellcheck] = usePersistedFlag('wriiter.spellcheck', true);
 
   return (
     <div className="shelf">
@@ -69,6 +82,14 @@ export default function StartScreen({
             </button>
             <button className="action" onClick={onTutorial}>
               Learn the basics
+            </button>
+            <button
+              className="action"
+              onClick={() => setSettingsOpen(true)}
+              title="Settings and keyboard shortcuts"
+            >
+              <IconGear />
+              Settings
             </button>
           </div>
         </header>
@@ -152,6 +173,26 @@ export default function StartScreen({
           Skip this screen and reopen the last script
         </label>
       </div>
+
+      {settingsOpen && (
+        <SettingsSheet
+          theme={theme}
+          onToggleTheme={onToggleTheme}
+          openLastOnLaunch={openLastOnLaunch}
+          onToggleOpenLast={onToggleOpenLast}
+          typewriter={typewriter}
+          onToggleTypewriter={toggleTypewriter}
+          spellcheck={spellcheck}
+          onToggleSpellcheck={toggleSpellcheck}
+          onShortcuts={() => {
+            setSettingsOpen(false);
+            setShortcutsOpen(true);
+          }}
+          onClose={() => setSettingsOpen(false)}
+        />
+      )}
+
+      {shortcutsOpen && <ShortcutsSheet onClose={() => setShortcutsOpen(false)} />}
     </div>
   );
 }

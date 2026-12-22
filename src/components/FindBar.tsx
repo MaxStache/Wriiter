@@ -1,5 +1,7 @@
 import { useEffect, useRef } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { hint, useKeymap } from '../hooks/useKeymap';
+import { comboLabel, withShift } from '../lib/keymap';
 
 interface FindBarProps {
   query: string;
@@ -28,6 +30,7 @@ export default function FindBar({
   onReplaceAll,
   onClose,
 }: FindBarProps) {
+  const keymap = useKeymap();
   const field = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -61,10 +64,11 @@ export default function FindBar({
         {query.length === 0 ? '' : matchCount === 0 ? 'none' : `${matchIndex + 1}/${matchCount}`}
       </span>
 
-      <button className="action" onClick={onPrevious} title="Previous (Cmd+Shift+G)" aria-label="Previous match">
+      <button className="action" onClick={onPrevious} title={`Previous${keymap.goTo[0] ? ` (${comboLabel(withShift(keymap.goTo[0]))})` : ''}`}
+        aria-label="Previous match">
         &#8249;
       </button>
-      <button className="action" onClick={onNext} title="Next (Cmd+G)" aria-label="Next match">
+      <button className="action" onClick={onNext} title={`Next${hint(keymap, 'goTo')}`} aria-label="Next match">
         &#8250;
       </button>
 

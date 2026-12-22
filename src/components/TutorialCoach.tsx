@@ -1,6 +1,8 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { TUTORIAL_LINES, TUTORIAL_STEPS } from '../lib/tutorial';
+import { useKeymap } from '../hooks/useKeymap';
+import { comboKeys } from '../lib/keymap';
 
 interface TutorialCoachProps {
   step: number;
@@ -69,6 +71,7 @@ export default function TutorialCoach({
   onFinish,
 }: TutorialCoachProps) {
   const current = TUTORIAL_STEPS[step];
+  const keymap = useKeymap();
   const cardRef = useRef<HTMLDivElement>(null);
   const [box, setBox] = useState<{ top: number; left: number } | null>(null);
 
@@ -167,7 +170,12 @@ export default function TutorialCoach({
       {current.keys && (
         <div className="coach__keys">
           <span className="coach__combo">
-            {current.keys.combo.map((key, i) => (
+            {(current.keys.action
+              ? keymap[current.keys.action][0]
+                ? comboKeys(keymap[current.keys.action][0])
+                : ['no keys']
+              : current.keys.combo
+            ).map((key, i) => (
               <kbd className="kbd" key={i}>
                 {key}
               </kbd>

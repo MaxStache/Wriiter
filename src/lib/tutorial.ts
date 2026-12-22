@@ -1,4 +1,5 @@
 import type { ElementType } from './types';
+import type { ActionId } from './keymap';
 
 /**
  * The guided first scene.
@@ -20,7 +21,7 @@ export interface TutorialStep {
   title: string;
   body: string;
   /** How you would reach this element yourself, shown as keys under the text. */
-  keys?: { combo: string[]; what: string };
+  keys?: { combo: string[]; what: string; action?: ActionId };
 }
 
 export const TUTORIAL_STEPS: TutorialStep[] = [
@@ -39,19 +40,19 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
     element: null,
     title: 'Reading the heading',
     body: 'Three pieces on one line: `INT.` says we are indoors, `KITCHEN` is where, `NIGHT` is when — separated by dashes, always in capitals. It tells a crew what they have to build and when to shoot it.',
-    keys: { combo: ['⌘', '1'], what: 'scene heading' },
+    keys: { combo: ['⌘', '1'], action: 'type1', what: 'scene heading' },
   },
   {
     element: { type: 'action', text: 'Maya stands over a kettle that refuses to boil.' },
     title: 'Action',
     body: 'What we would see and hear, in the *present tense*. Only what a camera could catch — never what someone is thinking.',
-    keys: { combo: ['⌘', '2'], what: 'action' },
+    keys: { combo: ['⌘', '2'], action: 'type2', what: 'action' },
   },
   {
     element: { type: 'character', text: 'MAYA' },
     title: 'Character cue',
     body: 'Whoever speaks next, in capitals, sitting above their line. Type a name once and Wriiter finishes it for you every time after.',
-    keys: { combo: ['⌘', '3'], what: 'character' },
+    keys: { combo: ['⌘', '3'], action: 'type3', what: 'character' },
   },
   {
     element: {
@@ -60,7 +61,7 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
     },
     title: 'Dialogue',
     body: 'What they actually say, in a narrow column under their name. That column is why *one page runs about one minute* on screen.',
-    keys: { combo: ['⌘', '5'], what: 'dialogue' },
+    keys: { combo: ['⌘', '5'], action: 'type5', what: 'dialogue' },
   },
   {
     element: { type: 'character', text: 'SAM (O.S.)' },
@@ -123,13 +124,13 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
     element: { type: 'transition', text: 'CUT TO:' },
     title: 'Transition',
     body: 'How we reach the next scene, flush to the right margin. Modern scripts need very few — *a new heading already implies a cut*.',
-    keys: { combo: ['⌘', '6'], what: 'transition' },
+    keys: { combo: ['⌘', '6'], action: 'type6', what: 'transition' },
   },
   {
     element: null,
     title: 'That’s a screenplay',
     body: 'Seven element types, and [Tab] cycles the five you use every day. Keep this scene to poke at, or throw it away.',
-    keys: { combo: ['⌘', '/'], what: 'every shortcut, any time' },
+    keys: { combo: ['⌘', '/'], action: 'shortcuts', what: 'every shortcut, any time' },
   },
 ];
 
