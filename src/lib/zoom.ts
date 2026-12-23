@@ -9,15 +9,15 @@ export type ZoomSetting = 'fit' | number;
 /** Room left either side of the sheet when fitting, so it never touches an edge. */
 const FIT_MARGIN = 48;
 
-export function fitZoom(available: number): number {
+export function fitZoom(available: number, pageWidth = PAGE_W): number {
   if (available <= 0) return 1;
   // Fit only ever shrinks: a page blown up past its true size on a wide screen
   // is a worse default than the measurements the format is built on.
-  return Math.min(1, Math.max(0.3, (available - FIT_MARGIN) / PAGE_W));
+  return Math.min(1, Math.max(0.3, (available - FIT_MARGIN) / pageWidth));
 }
 
-export function resolveZoom(setting: ZoomSetting, available: number): number {
-  return setting === 'fit' ? fitZoom(available) : setting;
+export function resolveZoom(setting: ZoomSetting, available: number, pageWidth = PAGE_W): number {
+  return setting === 'fit' ? fitZoom(available, pageWidth) : setting;
 }
 
 /** The next level up or down from where we are, for the keyboard. */

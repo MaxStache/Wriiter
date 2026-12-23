@@ -16,9 +16,113 @@
       rel="stylesheet"
     />
     <title>Wriiter</title>
+    <script>
+      try {
+        if (localStorage.getItem('wriiter.theme') === 'dark') {
+          document.documentElement.setAttribute('data-theme', 'dark');
+        }
+      } catch {
+        /* private windows throw: stay light */
+      }
+    </script>
+    <style>
+      .boot {
+        position: fixed;
+        inset: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 22px;
+        align-items: center;
+        justify-content: center;
+        font: 600 13px/1 Inter, system-ui, sans-serif;
+        letter-spacing: 0.2px;
+        background: #eeedea;
+        color: #afaba1;
+        /* Fast loads never see it: it only fades in once loading is slow. */
+        animation: boot-in 0.3s 0.4s both;
+      }
+      [data-theme='dark'] .boot {
+        background: #121213;
+        color: #77736a;
+      }
+      @keyframes boot-in {
+        from {
+          opacity: 0;
+        }
+      }
+      /* Clips the board as it swings out the bottom and back in the top. */
+      .boot-mask {
+        position: relative;
+        width: 160px;
+        height: 168px;
+        overflow: hidden;
+      }
+      /* Swings around a pivot on the mask's left edge, level with the board. */
+      .boot-board {
+        position: absolute;
+        left: 10px;
+        top: 7px;
+        fill: currentColor;
+        overflow: visible;
+        transform-origin: -10px 77px;
+        animation: boot-swing 3.2s infinite;
+      }
+      @keyframes boot-swing {
+        0%, 16% { transform: none; }
+        19% { transform: rotate(1.2deg); }
+        23%, 30% { transform: none; animation-timing-function: ease-out; }
+        34% { transform: rotate(-4deg); animation-timing-function: cubic-bezier(0.55, 0, 0.95, 0.45); }
+        50% { transform: rotate(175deg); }
+        50.1%, 54% { transform: rotate(-175deg); animation-timing-function: cubic-bezier(0.3, 0.6, 0.4, 1); }
+        74% { transform: rotate(3deg); animation-timing-function: ease-in-out; }
+        82% { transform: rotate(-1deg); animation-timing-function: ease-in-out; }
+        88%, 100% { transform: none; }
+      }
+      .boot-arm {
+        transform-box: view-box;
+        transform-origin: 12px 24px;
+        transform: rotate(-30deg);
+        animation: boot-slam 3.2s infinite;
+      }
+      @keyframes boot-slam {
+        0%, 11% { transform: rotate(-30deg); animation-timing-function: cubic-bezier(0.75, 0, 1, 1); }
+        17% { transform: rotate(0); }
+        20% { transform: rotate(-5deg); animation-timing-function: ease-in; }
+        23%, 62% { transform: rotate(0); animation-timing-function: cubic-bezier(0.3, 0.7, 0.3, 1); }
+        86%, 100% { transform: rotate(-30deg); }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .boot-board,
+        .boot-arm {
+          animation: none;
+        }
+      }
+    </style>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <div class="boot">
+        <div class="boot-mask">
+          <svg class="boot-board" viewBox="0 -38 124 134" width="140" height="151" aria-hidden="true">
+            <defs>
+              <clipPath id="boot-arm"><rect x="10" y="12" width="100" height="10" rx="2.5" /></clipPath>
+              <clipPath id="boot-bar"><rect x="10" y="25" width="100" height="10" rx="2.5" /></clipPath>
+            </defs>
+            <rect x="10" y="38" width="100" height="56" rx="5" />
+            <g clip-path="url(#boot-bar)">
+              <polygon points="-8,25 2,25 8,35 -2,35" /><polygon points="10,25 20,25 26,35 16,35" /><polygon points="28,25 38,25 44,35 34,35" /><polygon points="46,25 56,25 62,35 52,35" /><polygon points="64,25 74,25 80,35 70,35" /><polygon points="82,25 92,25 98,35 88,35" /><polygon points="100,25 110,25 116,35 106,35" /><polygon points="118,25 128,25 134,35 124,35" />
+            </g>
+            <g class="boot-arm">
+              <g clip-path="url(#boot-arm)">
+                <polygon points="-8,12 2,12 -4,22 -14,22" /><polygon points="10,12 20,12 14,22 4,22" /><polygon points="28,12 38,12 32,22 22,22" /><polygon points="46,12 56,12 50,22 40,22" /><polygon points="64,12 74,12 68,22 58,22" /><polygon points="82,12 92,12 86,22 76,22" /><polygon points="100,12 110,12 104,22 94,22" /><polygon points="118,12 128,12 122,22 112,22" />
+              </g>
+            </g>
+            <circle cx="12" cy="23.5" r="3.2" />
+          </svg>
+        </div>
+        <div>Wriiter</div>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

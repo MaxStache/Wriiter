@@ -1,6 +1,9 @@
+import { resolveTerms } from './terms';
 import type { jsPDF } from 'jspdf';
-import { DUAL_RIGHT_OFFSET, ELEMENT_STYLES, dualStyle } from './layout';
-import { paginate } from './paginate';
+import { DUAL_RIGHT_OFFSET, ELEMENT_STYLES, PAPERS, dualStyle } from './layout';
+import type { PaperSize } from './layout';
+import { paginateScript, resolvePageSetup } from './pageSetup';
+import type { PageSetup } from './pageSetup';
 import { wrapText } from './wrap';
 import type { Script } from './types';
 
@@ -17,40 +20,108 @@ const FONT_SIZE = 12;
 const CHAR_W = PT / 10; // 7.2pt
 const LINE_H = PT / 6; // 12pt
 
-const PAGE_W = 8.5 * PT;
-
-const LEFT = 1.5 * PT;
-const RIGHT_EDGE = PAGE_W - 1 * PT;
-const TOP = 1 * PT;
 const PAGE_NUMBER_Y = 0.5 * PT;
-
-/** Scene numbers sit out in the margins, clear of the text column. */
-const SCENE_NUMBER_LEFT = 1 * PT;
-const SCENE_NUMBER_RIGHT = PAGE_W - 0.75 * PT;
 
 /** jsPDF places text by its baseline; this drops it onto the line. */
 const BASELINE = LINE_H - 3;
 
-function startPage(doc: jsPDF) {
-  doc.addPage('letter', 'portrait');
+/** An underline sits just below the baseline, as thin as a typewriter's. */
+const UNDERLINE_DROP = 1.6;
+const UNDERLINE_WEIGHT = 0.6;
+
+/** The sheet in points. */
+function sheetOf(size: PaperSize) {
+  const paper = PAPERS[size];
+  const width = paper.width * PT;
+  return {
+    width,
+    height: paper.height * PT,
+    left: paper.marginLeft * PT,
+    rightEdge: width - paper.marginRight * PT,
+    top: paper.marginTop * PT,
+    // Scene numbers sit out in the margins, clear of the text column.
+    sceneNumberLeft: 1 * PT,
+    sceneNumberRight: width - 0.75 * PT,
+  };
+}
+
+function startPage(doc: jsPDF, size: PaperSize) {
+  doc.addPage(size, 'portrait');
   doc.setFont('courier', 'normal');
   doc.setFontSize(FONT_SIZE);
 }
 
-function drawTitlePage(doc: jsPDF, script: Script) {
-  const centre = PAGE_W / 2;
+/** Courier's widest letters at size one; a watermark is sized to fit across. */
+const COURIER_ADVANCE = 0.6;
+const WATERMARK_GREY = 222;
+
+/**
+ * Faint words corner to corner. Drawn first, so the script prints over them
+ * and stays readable; light grey rather than transparency, which not every
+ * viewer or printer honours.
+ */
+function drawWatermark(doc: jsPDF, text: string, width: number, height: number) {
+  if (!text) return;
+  const angle = Math.atan2(height, width);
+  const diagonal = Math.hypot(width, height);
+  const size = Math.min(110, (diagonal * 0.7) / (text.length * COURIER_ADVANCE));
+  const run = text.length * COURIER_ADVANCE * size;
+
+  doc.setFont('courier', 'bold');
+  doc.setFontSize(size);
+  doc.setTextColor(WATERMARK_GREY);
+  // Start where the text, centred on the page, begins along the diagonal,
+  // dropped by half its cap height so the middle of the letters is centred.
+  const capHeight = size * 0.57;
+  const x = width / 2 - (Math.cos(angle) * run) / 2 + Math.sin(angle) * (capHeight / 2);
+  const y = height / 2 + (Math.sin(angle) * run) / 2 + Math.cos(angle) * (capHeight / 2);
+  doc.text(text, x, y, { angle: (angle * 180) / Math.PI });
+
+  doc.setTextColor(0);
+  doc.setFont('courier', 'normal');
+  doc.setFontSize(FONT_SIZE);
+}
+
+/** Underline a row of monospace text, skipping its leading and trailing spaces. */
+function underline(doc: jsPDF, row: string, x: number, y: number, charW: number) {
+  if (!row.trim()) return;
+  const start = x + (row.length - row.trimStart().length) * charW;
+  const end = x + row.trimEnd().length * charW;
+  doc.setLineWidth(UNDERLINE_WEIGHT);
+  doc.line(start, y + UNDERLINE_DROP, end, y + UNDERLINE_DROP);
+}
+
+/** The width the title page's lines wrap at, in characters of body text. */
+const TITLE_COLUMNS = 40;
+
+function drawTitlePage(doc: jsPDF, script: Script, setup: PageSetup, width: number) {
+  const centre = width / 2;
   let y = 4 * PT;
 
-  for (const line of wrapText(script.title.toUpperCase() || 'UNTITLED', 40)) {
-    doc.text(line, centre, y + BASELINE, { align: 'center' });
-    y += LINE_H;
+  // The title alone can be set larger, bolder, underlined or as typed.
+  const size = setup.titleSize;
+  const rowHeight = LINE_H * size;
+  const charW = CHAR_W * size;
+  const raw = script.title || 'Untitled';
+  const title = setup.titleUpper ? raw.toUpperCase() : raw;
+  doc.setFont('courier', setup.titleBold ? 'bold' : 'normal');
+  doc.setFontSize(FONT_SIZE * size);
+  for (const line of wrapText(title, Math.floor(TITLE_COLUMNS / size))) {
+    const baseline = y + rowHeight - 3 * size;
+    doc.text(line, centre, baseline, { align: 'center' });
+    if (setup.titleUnderline) {
+      underline(doc, line.trim(), centre - (line.trim().length * charW) / 2, baseline, charW);
+    }
+    y += rowHeight;
   }
+  doc.setFont('courier', 'normal');
+  doc.setFontSize(FONT_SIZE);
 
   if (script.author.trim()) {
     y += LINE_H * 2;
-    doc.text('written by', centre, y + BASELINE, { align: 'center' });
+    doc.text(resolveTerms(script.terms).writtenBy, centre, y + BASELINE, { align: 'center' });
     y += LINE_H * 2;
-    for (const line of wrapText(script.author, 40)) {
+    for (const line of wrapText(script.author, TITLE_COLUMNS)) {
       doc.text(line, centre, y + BASELINE, { align: 'center' });
       y += LINE_H;
     }
@@ -58,7 +129,7 @@ function drawTitlePage(doc: jsPDF, script: Script) {
 
   if (script.basedOn.trim()) {
     y += LINE_H * 3;
-    for (const line of wrapText(script.basedOn, 40)) {
+    for (const line of wrapText(script.basedOn, TITLE_COLUMNS)) {
       doc.text(line, centre, y + BASELINE, { align: 'center' });
       y += LINE_H;
     }
@@ -71,18 +142,25 @@ function drawTitlePage(doc: jsPDF, script: Script) {
  */
 export async function buildPdf(script: Script): Promise<jsPDF> {
   const { jsPDF } = await import('jspdf');
-  const pages = paginate(script.elements);
+  const pages = paginateScript(script);
+  const terms = resolveTerms(script.terms);
+  const setup = resolvePageSetup(script.page);
+  const { width, height, left: LEFT, rightEdge: RIGHT_EDGE, top: TOP, sceneNumberLeft, sceneNumberRight } =
+    sheetOf(setup.paper);
+  const more = `(${terms.more})`;
 
   // jsPDF always starts with one page; that first one is the title page.
-  const doc = new jsPDF({ unit: 'pt', format: 'letter', orientation: 'portrait' });
+  const doc = new jsPDF({ unit: 'pt', format: setup.paper, orientation: 'portrait' });
   doc.setFont('courier', 'normal');
   doc.setFontSize(FONT_SIZE);
-  drawTitlePage(doc, script);
+  drawWatermark(doc, setup.watermark, width, height);
+  drawTitlePage(doc, script, setup, width);
 
   let sceneNumber = 0;
 
   for (const page of pages) {
-    startPage(doc);
+    startPage(doc, setup.paper);
+    drawWatermark(doc, setup.watermark, width, height);
 
     // The script's first page carries no number; numbering starts on its second.
     if (page.number > 1) {
@@ -119,7 +197,7 @@ export async function buildPdf(script: Script): Promise<jsPDF> {
             // A pair tall enough to be cut across pages carries the same
             // markers the editor draws, or the two would disagree.
             if (half.continued) {
-              const header = `${half.speaker} (CONT'D)`;
+              const header = `${half.speaker} (${terms.contd})`;
               doc.text(header, LEFT + offset * CHAR_W, TOP + at * LINE_H + BASELINE);
               at += 1;
             }
@@ -131,7 +209,7 @@ export async function buildPdf(script: Script): Promise<jsPDF> {
             }
 
             if (half.moreAfter) {
-              doc.text('(MORE)', LEFT + offset * CHAR_W, TOP + at * LINE_H + BASELINE);
+              doc.text(more, LEFT + offset * CHAR_W, TOP + at * LINE_H + BASELINE);
               at += 1;
             }
           }
@@ -148,7 +226,7 @@ export async function buildPdf(script: Script): Promise<jsPDF> {
 
       if (slice.continued) {
         const y = TOP + line * LINE_H + BASELINE;
-        doc.text(`${slice.speaker} (CONT'D)`, LEFT + style.indent * CHAR_W, y);
+        doc.text(`${slice.speaker} (${terms.contd})`, LEFT + style.indent * CHAR_W, y);
         line += 1;
       }
 
@@ -157,25 +235,39 @@ export async function buildPdf(script: Script): Promise<jsPDF> {
         if (script.sceneNumbers) {
           const y = TOP + line * LINE_H + BASELINE;
           const label = `${sceneNumber}`;
-          doc.text(label, SCENE_NUMBER_LEFT, y);
-          doc.text(label, SCENE_NUMBER_RIGHT, y, { align: 'right' });
+          if (setup.sceneNumberSide !== 'right') doc.text(label, sceneNumberLeft, y);
+          if (setup.sceneNumberSide !== 'left') {
+            doc.text(label, sceneNumberRight, y, { align: 'right' });
+          }
         }
       }
 
-      const text = style.upper ? slice.text.toUpperCase() : slice.text;
+      const heading = slice.type === 'scene_heading';
+      const bold = heading && setup.headingBold;
+      const underlined = heading && setup.headingUnderline;
+      if (bold) doc.setFont('courier', 'bold');
+
+      // The suffix wraps with the text, exactly as paginate() counted it.
+      const raw = slice.text + (slice.suffix ?? '');
+      const text = style.upper ? raw.toUpperCase() : raw;
       for (const row of wrapText(text, style.width)) {
         const y = TOP + line * LINE_H + BASELINE;
         if (style.align === 'right') {
           doc.text(row, RIGHT_EDGE, y, { align: 'right' });
-        } else {
-          doc.text(row, LEFT + style.indent * CHAR_W, y);
+          line += 1;
+          continue;
         }
+        const x = LEFT + style.indent * CHAR_W;
+        doc.text(row, x, y);
+        if (underlined) underline(doc, row, x, y, CHAR_W);
         line += 1;
       }
 
+      if (bold) doc.setFont('courier', 'normal');
+
       if (slice.moreAfter) {
         const y = TOP + line * LINE_H + BASELINE;
-        doc.text('(MORE)', LEFT + ELEMENT_STYLES.character.indent * CHAR_W, y);
+        doc.text(more, LEFT + ELEMENT_STYLES.character.indent * CHAR_W, y);
         line += 1;
       }
     }

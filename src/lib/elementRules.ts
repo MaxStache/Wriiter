@@ -1,4 +1,15 @@
+import {
+  EXTENSIONS,
+  PRESETS,
+  offeredPrefixes,
+  prefixMatcher,
+  transitionMatcher,
+} from './terms';
+import type { Terms } from './terms';
 import type { ElementType } from './types';
+
+// The English lists moved to terms.ts with the other screenplay words.
+export { EXTENSIONS, TIMES_OF_DAY } from './terms';
 
 /** What Enter gives you next, when the caret is at the end of an element. */
 export const SUCCESSOR: Record<ElementType, ElementType> = {
@@ -37,26 +48,24 @@ export function cycleType(type: ElementType, direction: 1 | -1): ElementType {
   return TAB_CYCLE[(i + direction + TAB_CYCLE.length) % TAB_CYCLE.length];
 }
 
-const SCENE_PREFIX = /^(int|ext|i\/e|int\.?\/ext|est)[.\s]/i;
-const TRANSITION_PREFIX =
-  /^(cut to|fade out|fade to black|fade in|smash cut to|dissolve to|match cut to|hard cut to)\b/i;
-
-/**
- * Final Draft's trick: start an Action element with "INT. " and it becomes a
- * scene heading on its own. Only fires while the line is still short, so an
- * action paragraph that happens to begin this way later is left alone.
- */
-export function promoteType(type: ElementType, text: string): ElementType | null {
+export function promoteType(type: ElementType, text: string, terms?: Terms): ElementType | null {
   if (type !== 'action') return null;
   if (text.length > 24) return null;
-  if (SCENE_PREFIX.test(text)) return 'scene_heading';
-  if (TRANSITION_PREFIX.test(text)) return 'transition';
+  if (prefixMatcher(terms).promote.test(text)) return 'scene_heading';
+  if (transitionMatcher(terms).test(text)) return 'transition';
   return null;
 }
 
 export interface TypedText {
   text: string;
   caret: number;
+}
+
+/** Which of the typing niceties are switched on. All are, unless told otherwise. */
+export interface TypingOptions {
+  smartQuotes?: boolean;
+  emDash?: boolean;
+  autoCapitals?: boolean;
 }
 
 /**
@@ -66,17 +75,21 @@ export interface TypedText {
  * CSS and again on export, so that converting an element to another type gives
  * the writer back exactly the text they typed.
  */
-export function normalizeTyping(raw: string, caret: number): TypedText {
+export function normalizeTyping(
+  raw: string,
+  caret: number,
+  { smartQuotes = true, emDash = true, autoCapitals = true }: TypingOptions = {},
+): TypedText {
   // contenteditable can smuggle in newlines; an element is always one paragraph.
   let text = raw.replace(/[\r\n]+/g, ' ');
   let c = Math.min(caret, text.length);
 
-  if (c >= 2 && text.slice(c - 2, c) === '--') {
+  if (emDash && c >= 2 && text.slice(c - 2, c) === '--') {
     text = text.slice(0, c - 2) + '—' + text.slice(c);
     c -= 1;
   }
 
-  if (c >= 1) {
+  if (smartQuotes && c >= 1) {
     const ch = text[c - 1];
     if (ch === '"' || ch === "'") {
       const prev = c >= 2 ? text[c - 2] : '';
@@ -87,7 +100,7 @@ export function normalizeTyping(raw: string, caret: number): TypedText {
     }
   }
 
-  if (c >= 1) {
+  if (autoCapitals && c >= 1) {
     const i = c - 1;
     const ch = text[i];
     if (/[a-z]/.test(ch)) {
@@ -111,15 +124,6 @@ export function normalizeTyping(raw: string, caret: number): TypedText {
  * A cue is "NAME" or "NAME (EXT.)" — the extension says how the line reaches
  * the audience, so it is part of the cue rather than a parenthetical.
  */
-export const EXTENSIONS = [
-  'V.O.',
-  'O.S.',
-  'O.C.',
-  "CONT'D",
-  'PRE-LAP',
-  'FILTERED',
-  'SUBTITLED',
-];
 
 export interface Cue {
   /** The character's name alone, without any extension. */
@@ -140,14 +144,18 @@ export function splitCue(text: string): Cue {
  * Before the bracket it completes the name from those already in the script;
  * once a bracket is open it completes the extension instead.
  */
-export function completeCharacter(prefix: string, names: string[]): string | null {
+export function completeCharacter(
+  prefix: string,
+  names: string[],
+  extensions: string[] = EXTENSIONS,
+): string | null {
   const open = prefix.lastIndexOf('(');
 
   if (open !== -1) {
     const name = prefix.slice(0, open).trimEnd();
     const typed = prefix.slice(open + 1).toUpperCase();
     if (typed.includes(')')) return null;
-    const hit = EXTENSIONS.find((ext) => ext.startsWith(typed));
+    const hit = extensions.find((ext) => ext.startsWith(typed));
     if (!hit) return null;
     const completed = `${name} (${hit})`;
     return completed.length > prefix.length && completed.startsWith(prefix.toUpperCase())
@@ -177,23 +185,7 @@ export function characterNames(elements: { type: ElementType; text: string }[]):
     .map(([name]) => name);
 }
 
-/** The prefix that opens a slug line, and how much of the text it occupies. */
-const SLUG_PREFIX = /^(INT\.?\/EXT\.?|EXT\.?\/INT\.?|I\/E\.?|INT\.?|EXT\.?|EST\.?)\s+/i;
 
-/** Times of day offered before the script has any of its own. */
-export const TIMES_OF_DAY = [
-  'DAY',
-  'NIGHT',
-  'CONTINUOUS',
-  'MORNING',
-  'AFTERNOON',
-  'EVENING',
-  'DAWN',
-  'DUSK',
-  'LATER',
-  'MOMENTS LATER',
-  'SAME TIME',
-];
 
 interface Slug {
   prefix: string;
@@ -205,8 +197,8 @@ interface Slug {
  * Splits "INT. HARBOR MOTEL - ROOM 12 - NIGHT" into its three parts.
  * The time is whatever follows the LAST dash, so locations may contain dashes.
  */
-export function splitSlug(text: string): Slug | null {
-  const match = text.match(SLUG_PREFIX);
+export function splitSlug(text: string, terms?: Terms): Slug | null {
+  const match = text.match(prefixMatcher(terms).slug);
   if (!match) return null;
   const rest = text.slice(match[0].length);
   const dash = rest.lastIndexOf(' - ');
@@ -229,26 +221,33 @@ function byFrequency(values: string[]): string[] {
 }
 
 /** Locations already used, most frequent first. */
-export function sceneLocations(elements: { type: ElementType; text: string }[]): string[] {
+export function sceneLocations(
+  elements: { type: ElementType; text: string }[],
+  terms?: Terms,
+): string[] {
   const found: string[] = [];
   for (const el of elements) {
     if (el.type !== 'scene_heading') continue;
-    const slug = splitSlug(el.text);
+    const slug = splitSlug(el.text, terms);
     if (slug?.location) found.push(slug.location.toUpperCase());
   }
   return byFrequency(found);
 }
 
-/** Times used in this script first, then the conventional ones. */
-export function sceneTimes(elements: { type: ElementType; text: string }[]): string[] {
+/** Times used in this script first, then your own, then the conventional ones. */
+export function sceneTimes(
+  elements: { type: ElementType; text: string }[],
+  own: string[] = [],
+  terms: Terms = PRESETS.en,
+): string[] {
   const found: string[] = [];
   for (const el of elements) {
     if (el.type !== 'scene_heading') continue;
-    const slug = splitSlug(el.text);
+    const slug = splitSlug(el.text, terms);
     if (slug?.time) found.push(slug.time.toUpperCase());
   }
   const used = byFrequency(found);
-  return [...used, ...TIMES_OF_DAY.filter((t) => !used.includes(t))];
+  return [...new Set([...used, ...own, ...terms.times])];
 }
 
 /**
@@ -261,21 +260,20 @@ export function sceneTimes(elements: { type: ElementType; text: string }[]): str
  * prefer them: INT. and EXT. carry almost every scene ever written, so a lone
  * "i" should finish as INT. rather than as the far rarer I/E.
  */
-const SLUG_PREFIXES = ['INT.', 'EXT.', 'INT./EXT.', 'EXT./INT.', 'EST.', 'I/E.'];
-
 export function completeSceneHeading(
   prefix: string,
   locations: string[],
   times: string[],
+  terms: Terms = PRESETS.en,
 ): string | null {
-  const match = prefix.match(SLUG_PREFIX);
+  const match = prefix.match(prefixMatcher(terms).slug);
 
   // No prefix yet: finish the one being typed, with the space that follows it,
   // so "i" becomes "INT. " and the caret lands where the location goes.
   if (!match) {
     const typed = prefix.toUpperCase();
     if (typed.length === 0) return null;
-    const hit = SLUG_PREFIXES.find((p) => p.startsWith(typed));
+    const hit = offeredPrefixes(terms).find((p) => p.startsWith(typed));
     if (!hit) return null;
     const completed = `${hit} `;
     return completed.length > prefix.length ? completed : null;

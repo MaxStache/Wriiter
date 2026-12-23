@@ -30,6 +30,20 @@ export interface PageSlice {
   column?: 'left' | 'right';
   /** Slices sharing this key are one dual pair. */
   dualKey?: string;
+  /** Drawn after the text but not part of it, as an automatic " (CONT'D)". */
+  suffix?: string;
+}
+
+export interface PaginateOptions {
+  /** Body lines a page holds; 55 on Letter. */
+  linesPerPage?: number;
+  /**
+   * Mark a speech cut by a page break with (MORE) and NAME (CONT'D). Off, the
+   * speech simply carries on overleaf and neither marker costs a line.
+   */
+  breakLabels?: boolean;
+  /** Text to draw after particular elements, by id. Counted when wrapping. */
+  suffixes?: ReadonlyMap<string, string>;
 }
 
 export interface Page {
@@ -48,7 +62,9 @@ export { DUAL_COLUMN };
  * Deliberately free of DOM measurement: line counts come from monospace maths,
  * so the editor, the page count and the PDF all agree by construction.
  */
-export function paginate(elements: ScriptElement[]): Page[] {
+export function paginate(elements: ScriptElement[], options: PaginateOptions = {}): Page[] {
+  const lines = options.linesPerPage ?? LINES_PER_PAGE;
+  const labels = options.breakLabels ?? true;
   const pages: Page[] = [];
   let slices: PageSlice[] = [];
   let used = 0;
@@ -71,10 +87,12 @@ export function paginate(elements: ScriptElement[]): Page[] {
       moreAfter?: boolean;
       column?: 'left' | 'right';
       dualKey?: string;
+      suffix?: string;
     } = {},
   ): PageSlice {
-    const first = from === 0 ? 0 : ranges[from].start;
-    const last = to === ranges.length ? el.text.length : ranges[to - 1].end;
+    const first = from === 0 ? 0 : Math.min(ranges[from].start, el.text.length);
+    // Ranges can run past the text when a suffix was wrapped with it.
+    const last = to === ranges.length ? el.text.length : Math.min(ranges[to - 1].end, el.text.length);
     return {
       elementId: el.id,
       type: el.type,
@@ -88,6 +106,7 @@ export function paginate(elements: ScriptElement[]): Page[] {
       moreAfter: extras.moreAfter ?? false,
       column: extras.column,
       dualKey: extras.dualKey,
+      suffix: to === ranges.length ? extras.suffix : undefined,
     };
   }
 
@@ -117,12 +136,12 @@ export function paginate(elements: ScriptElement[]): Page[] {
 
       // A pair that would fit on a page of its own moves there whole. Breaking
       // a two-column speech is worth doing only when nothing else will.
-      if (used + blank + height > LINES_PER_PAGE && slices.length > 0 && height <= LINES_PER_PAGE) {
+      if (used + blank + height > lines && slices.length > 0 && height <= lines) {
         endPage();
         blank = 0;
       }
 
-      if (used + blank + height <= LINES_PER_PAGE) {
+      if (used + blank + height <= lines) {
         let first = true;
         for (const column of ['left', 'right'] as const) {
           for (const index of group[column]) {
@@ -161,7 +180,7 @@ export function paginate(elements: ScriptElement[]): Page[] {
 
       while (unfinished()) {
         const blankHere = chunk === 0 ? blank : 0;
-        const budget = LINES_PER_PAGE - used - blankHere;
+        const budget = lines - used - blankHere;
         let tallest = 0;
         let firstOnPage = true;
 
@@ -176,7 +195,7 @@ export function paginate(elements: ScriptElement[]): Page[] {
 
             // A speech resumed on a new page says whose it is again, and that
             // header costs a line of the budget.
-            const header = firstSlice && c.line > 0 ? 1 : 0;
+            const header = labels && firstSlice && c.line > 0 ? 1 : 0;
             const room = budget - taken - header;
             if (room <= 0) break;
 
@@ -200,7 +219,8 @@ export function paginate(elements: ScriptElement[]): Page[] {
 
             // Cut inside this part. It needs a (MORE) beneath it, and leaving
             // one orphaned line behind is worse than moving the lot along.
-            const kept = room - 1;
+            const more = labels ? 1 : 0;
+            const kept = room - more;
             if (kept < MIN_SPLIT_LINES || remaining - kept < MIN_SPLIT_LINES) break;
 
             slices.push(
@@ -208,10 +228,10 @@ export function paginate(elements: ScriptElement[]): Page[] {
                 column: c.column,
                 dualKey: key,
                 continued: header === 1,
-                moreAfter: true,
+                moreAfter: labels,
               }),
             );
-            taken += header + kept + 1;
+            taken += header + kept + more;
             c.line += kept;
             firstOnPage = false;
             firstSlice = false;
@@ -236,7 +256,7 @@ export function paginate(elements: ScriptElement[]): Page[] {
                 sliceOf(part.el, part.ranges, c.line, part.ranges.length, first ? blankHere : 0, {
                   column: c.column,
                   dualKey: key,
-                  continued: c.line > 0,
+                  continued: labels && c.line > 0,
                 }),
               );
               first = false;
@@ -258,7 +278,8 @@ export function paginate(elements: ScriptElement[]): Page[] {
     const style = ELEMENT_STYLES[el.type];
     if (el.type === 'character') speaker = splitCue(el.text).name;
 
-    const ranges = wrapRanges(el.text, style.width);
+    const suffix = options.suffixes?.get(el.id);
+    const ranges = wrapRanges(suffix ? el.text + suffix : el.text, style.width);
     const blank = slices.length === 0 ? 0 : style.blankBefore;
 
     // A scene heading or a character cue may not be the last line of a page,
@@ -269,19 +290,19 @@ export function paginate(elements: ScriptElement[]): Page[] {
       el.type === 'scene_heading' || el.type === 'character' || el.type === 'shot';
     const needsFollower = orphanRisk && next ? ELEMENT_STYLES[next.type].blankBefore + 1 : 0;
 
-    if (used + blank + ranges.length + needsFollower <= LINES_PER_PAGE) {
-      push(sliceOf(el, ranges, 0, ranges.length, blank));
+    if (used + blank + ranges.length + needsFollower <= lines) {
+      push(sliceOf(el, ranges, 0, ranges.length, blank, { suffix }));
       continue;
     }
 
     // Try the industry split: (MORE) here, NAME (CONT'D) overleaf.
     if (el.type === 'dialogue') {
-      const available = LINES_PER_PAGE - used - blank - 1; // one line for (MORE)
+      const available = lines - used - blank - (labels ? 1 : 0); // a line for (MORE)
       const remaining = ranges.length - available;
       if (available >= MIN_SPLIT_LINES && remaining >= MIN_SPLIT_LINES) {
-        push(sliceOf(el, ranges, 0, available, blank, { moreAfter: true }));
+        push(sliceOf(el, ranges, 0, available, blank, { moreAfter: labels, suffix }));
         endPage();
-        push(sliceOf(el, ranges, available, ranges.length, 0, { continued: true }));
+        push(sliceOf(el, ranges, available, ranges.length, 0, { continued: labels, suffix }));
         continue;
       }
     }
@@ -312,15 +333,15 @@ export function paginate(elements: ScriptElement[]): Page[] {
     let from = 0;
     for (;;) {
       const gap = slices.length === 0 ? 0 : from === 0 ? style.blankBefore : 0;
-      const room = LINES_PER_PAGE - used - gap;
+      const room = lines - used - gap;
       const left = ranges.length - from;
 
       if (left <= room) {
-        push(sliceOf(el, ranges, from, ranges.length, gap));
+        push(sliceOf(el, ranges, from, ranges.length, gap, { suffix }));
         break;
       }
       if (room > 0) {
-        push(sliceOf(el, ranges, from, from + room, gap));
+        push(sliceOf(el, ranges, from, from + room, gap, { suffix }));
         from += room;
       }
       endPage();
@@ -371,6 +392,6 @@ export function pageLines(page: Page): number {
   return total;
 }
 
-export function pageCount(elements: ScriptElement[]): number {
-  return paginate(elements).length;
+export function pageCount(elements: ScriptElement[], options?: PaginateOptions): number {
+  return paginate(elements, options).length;
 }

@@ -191,19 +191,22 @@ const RESERVED = new Set([
   'Mod+L',
 ]);
 
+/** Why a combo cannot be used. The interface says each in the writer's language. */
+export type Refusal = 'reserved' | 'writing' | 'bare';
+
 /** Why this combo cannot be used, or null if it can. */
-export function refusal(combo: string): string | null {
+export function refusal(combo: string): Refusal | null {
   const parts = combo.split('+');
   // "Mod++" splits into an empty last part: the key is the plus sign.
   const key = parts[parts.length - 1] === '' ? '+' : parts[parts.length - 1];
   const modified = parts.includes('Mod') || parts.includes('Alt');
 
-  if (RESERVED.has(combo)) return 'The browser or the editor needs that one.';
+  if (RESERVED.has(combo)) return 'reserved';
   if (['Enter', 'Tab', 'Escape', 'Backspace', 'Delete'].includes(key) && !modified) {
-    return 'That key is needed for writing.';
+    return 'writing';
   }
   if (/^F\d{1,2}$/.test(key)) return null;
-  if (!modified) return 'Add ⌘, Ctrl or ⌥ — on its own that key would just type.';
+  if (!modified) return 'bare';
   return null;
 }
 

@@ -1,3 +1,4 @@
+import { resolveTerms } from './terms';
 import { element } from './types';
 import type { Script, ScriptElement } from './types';
 
@@ -244,7 +245,7 @@ export function toFountain(script: Script): string {
 
   if (script.title.trim()) lines.push(`Title: ${script.title.trim()}`);
   if (script.author.trim()) {
-    lines.push('Credit: written by');
+    lines.push(`Credit: ${resolveTerms(script.terms).writtenBy}`);
     lines.push(`Author: ${script.author.trim()}`);
   }
   if (script.basedOn.trim()) lines.push(`Source: ${script.basedOn.trim()}`);

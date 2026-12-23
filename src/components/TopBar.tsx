@@ -1,11 +1,17 @@
-import { useEffect, useRef, useState } from 'react';
 import ZoomControl from './ZoomControl';
 import type { ZoomSetting } from '../lib/zoom';
 import { IconDocument, IconGear, IconHome, IconMoon, IconPanel, IconSun } from './icons';
-import { FORMATS } from '../lib/export';
 import type { ExportFormat } from '../lib/export';
 import type { Theme } from '../hooks/useTheme';
 import { hint, useKeymap } from '../hooks/useKeymap';
+import { useStrings } from '../hooks/useStrings';
+import { Button } from '@/components/ui/button';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 
 interface TopBarProps {
   title: string;
@@ -40,91 +46,58 @@ export default function TopBar({
   onSettings,
   onExport,
 }: TopBarProps) {
-  const [menuOpen, setMenuOpen] = useState(false);
   const keymap = useKeymap();
-  const menu = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!menuOpen) return;
-    function away(event: MouseEvent) {
-      if (!menu.current?.contains(event.target as Node)) setMenuOpen(false);
-    }
-    function escape(event: KeyboardEvent) {
-      if (event.key === 'Escape') setMenuOpen(false);
-    }
-    document.addEventListener('mousedown', away);
-    document.addEventListener('keydown', escape);
-    return () => {
-      document.removeEventListener('mousedown', away);
-      document.removeEventListener('keydown', escape);
-    };
-  }, [menuOpen]);
+  const t = useStrings();
 
   return (
-    <header className="topbar">
-      <div className="topbar__group">
-        <button className="action" onClick={onDashboard} title="All your scripts">
+    <header className="grid h-12 flex-none grid-cols-[1fr_auto_1fr] items-center border-b border-border px-[10px] print:hidden">
+      {/* Equal outer columns keep the title centred whatever the groups weigh. */}
+      <div className="flex items-center gap-[2px]">
+        <Button onClick={onDashboard} title={t.topbar.dashboardTitle}>
           <IconHome />
-          Dashboard
-        </button>
-        <button
-          className={scenesOpen ? 'action action--on' : 'action'}
+          {t.topbar.dashboard}
+        </Button>
+        <Button
+          variant={scenesOpen ? 'on' : 'ghost'}
           onClick={onToggleScenes}
-          title={`Show or hide the scene list${hint(keymap, 'scenes')}`}
+          title={`${t.topbar.scenesTitle}${hint(keymap, 'scenes')}`}
           aria-pressed={scenesOpen}
         >
           <IconPanel />
-          Scenes
-        </button>
+          {t.topbar.scenes}
+        </Button>
       </div>
 
-      <h1 className="topbar__title">{(title || 'Untitled').toUpperCase()}</h1>
+      <h1 className="m-0 text-[11px] font-semibold tracking-[1.7px] whitespace-nowrap text-foreground">
+        {(title || t.common.untitled).toUpperCase()}
+      </h1>
 
-      <div className="topbar__group topbar__group--end">
+      <div className="flex items-center justify-end gap-1">
         <ZoomControl zoom={zoom} resolved={zoomResolved} onChange={onZoom} />
-        <button
-          className="action"
-          onClick={onToggleTheme}
-          title={theme === 'light' ? 'Switch to dark' : 'Switch to light'}
-        >
+        <Button onClick={onToggleTheme} title={theme === 'light' ? t.topbar.toDark : t.topbar.toLight}>
           {theme === 'light' ? <IconMoon /> : <IconSun />}
-          {theme === 'light' ? 'Dark' : 'Light'}
-        </button>
-        <button className="action" onClick={onSettings} title="Settings and keyboard shortcuts">
+          {theme === 'light' ? t.topbar.dark : t.topbar.light}
+        </Button>
+        <Button onClick={onSettings} title={t.common.settingsTitle}>
           <IconGear />
-          Settings
-        </button>
-        <div className="menu" ref={menu}>
-          <button
-            className="action action--primary"
-            onClick={() => setMenuOpen((open) => !open)}
-            title={`Export this script${hint(keymap, 'exportPdf')}`}
-            aria-haspopup="menu"
-            aria-expanded={menuOpen}
-          >
-            <IconDocument />
-            Export
-          </button>
-
-          {menuOpen && (
-            <div className="menu__list" role="menu">
-              {ORDER.map((format) => (
-                <button
-                  key={format}
-                  className="menu__item"
-                  role="menuitem"
-                  onClick={() => {
-                    setMenuOpen(false);
-                    onExport(format);
-                  }}
-                >
-                  <span className="menu__label">{FORMATS[format].label}</span>
-                  <span className="menu__note">{FORMATS[format].note}</span>
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
+          {t.common.settings}
+        </Button>
+        <DropdownMenu modal={false}>
+          <DropdownMenuTrigger asChild>
+            <Button variant="outline" title={`${t.topbar.exportTitle}${hint(keymap, 'exportPdf')}`}>
+              <IconDocument />
+              {t.topbar.export}
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent className="min-w-[212px]">
+            {ORDER.map((format) => (
+              <DropdownMenuItem key={format} className="flex-col gap-[2px]" onSelect={() => onExport(format)}>
+                <span className="text-[12.5px] font-medium">{t.exportFormats[format].label}</span>
+                <span className="text-[11px] text-muted-foreground">{t.exportFormats[format].note}</span>
+              </DropdownMenuItem>
+            ))}
+          </DropdownMenuContent>
+        </DropdownMenu>
       </div>
     </header>
   );

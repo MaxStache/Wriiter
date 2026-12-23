@@ -1,3 +1,6 @@
+import type { PageSetup } from './pageSetup';
+import type { ScriptTerms } from './terms';
+
 /** The seven element types a screenplay is made of. */
 export type ElementType =
   | 'scene_heading'
@@ -26,6 +29,10 @@ export interface Script {
   basedOn: string;
   /** Number scenes in the exported PDF — a shooting-script convention. */
   sceneNumbers: boolean;
+  /** The words this script is written in. Absent on older scripts, which are English. */
+  terms?: ScriptTerms;
+  /** Paper, heading style and page-break markers. Absent on older scripts, which use the defaults. */
+  page?: PageSetup;
   elements: ScriptElement[];
 }
 

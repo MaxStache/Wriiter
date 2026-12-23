@@ -1,3 +1,6 @@
+import { WriiterError } from './errors';
+import { parsePageSetup } from './pageSetup';
+import { parseScriptTerms } from './terms';
 import { fromFdx, isFdx } from './fdx';
 import { parseScreenplay, screenplayToScript } from './fountain';
 import { element } from './types';
@@ -67,20 +70,23 @@ export function parse(text: string): Script {
   try {
     data = JSON.parse(text);
   } catch {
-    throw new Error('That file is not valid JSON.');
+    throw new WriiterError('notJson', 'That file is not valid JSON.');
   }
 
   const file = data as Partial<WriiterFile>;
   if (!file || file.format !== FORMAT || !file.script) {
-    throw new Error('That does not look like a Wriiter script.');
+    throw new WriiterError('notWriiter', 'That does not look like a Wriiter script.');
   }
 
   const script = file.script;
   if (!Array.isArray(script.elements)) {
-    throw new Error('That script has no elements.');
+    throw new WriiterError('noElements', 'That script has no elements.');
   }
 
+  const terms = parseScriptTerms(script.terms);
   return {
+    ...(terms ? { terms } : {}),
+    ...(script.page ? { page: parsePageSetup(script.page) } : {}),
     title: typeof script.title === 'string' ? script.title : 'Untitled',
     author: typeof script.author === 'string' ? script.author : '',
     basedOn: typeof script.basedOn === 'string' ? script.basedOn : '',

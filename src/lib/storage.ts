@@ -1,3 +1,4 @@
+import { WriiterError } from './errors';
 import type { Script } from './types';
 
 /**
@@ -36,13 +37,25 @@ export interface Settings {
   lastScriptId: string | null;
   /** The guided scene has been offered once; it is on the dashboard after that. */
   tutorialSeen: boolean;
+  /**
+   * The example script has been put on the shelf once. After that it is an
+   * ordinary script: deleting it is final, and Settings can bring it back.
+   */
+  sampleSeeded: boolean;
 }
 
 export const defaultSettings: Settings = {
   openLastOnLaunch: false,
   lastScriptId: null,
   tutorialSeen: false,
+  sampleSeeded: false,
 };
+
+/**
+ * Set once everything has been erased. From then on every write is dropped, so
+ * an autosave already on its way cannot put a script back before the reload.
+ */
+let erased = false;
 
 let dbPromise: Promise<IDBDatabase> | null = null;
 
@@ -70,7 +83,7 @@ function openDatabase(): Promise<IDBDatabase> {
     // An older tab is holding the database open at the previous version.
     // Say so rather than hanging on a request that will never settle.
     request.onblocked = () =>
-      reject(new Error('Wriiter is open in another tab. Close it and reload.'));
+      reject(new WriiterError('otherTab', 'Wriiter is open in another tab. Close it and reload.'));
   });
   return dbPromise;
 }
@@ -140,6 +153,7 @@ export function loadScript(id: string): Promise<ScriptRecord | undefined> {
 }
 
 export function putScript(record: ScriptRecord): Promise<unknown> {
+  if (erased) return Promise.resolve();
   return run(SCRIPTS, 'readwrite', (store) => store.put(record));
 }
 
@@ -154,6 +168,7 @@ export function readSettings(): Promise<Settings> {
 }
 
 export function writeSettings(settings: Settings): Promise<unknown> {
+  if (erased) return Promise.resolve();
   return run(SETTINGS, 'readwrite', (store) => store.put(settings, 'settings'));
 }
 
@@ -199,11 +214,84 @@ export function readHistory(id: string): Promise<HistoryRecord | undefined> {
 }
 
 export function putHistory(record: HistoryRecord): Promise<unknown> {
+  if (erased) return Promise.resolve();
   return runOn(openHistoryDatabase, HISTORY, 'readwrite', (store) => store.put(record));
 }
 
 export function deleteHistory(id: string): Promise<unknown> {
   return runOn(openHistoryDatabase, HISTORY, 'readwrite', (store) => store.delete(id));
+}
+
+/** Every localStorage key Wriiter writes starts with this. */
+const LOCAL_PREFIX = 'wriiter.';
+const ERASE_CHANNEL = 'wriiter-erase';
+
+function deleteDatabase(name: string): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.deleteDatabase(name);
+    request.onsuccess = () => resolve();
+    request.onerror = () => reject(request.error);
+    // Another tab still holds it open. Its versionchange handler closes it, so
+    // the delete goes through on its own; there is no need to wait for that.
+    request.onblocked = () => setTimeout(resolve, 1500);
+  });
+}
+
+async function closeDatabase(pending: Promise<IDBDatabase> | null): Promise<void> {
+  if (!pending) return;
+  try {
+    (await pending).close();
+  } catch {
+    /* it never opened */
+  }
+}
+
+/**
+ * Removes everything Wriiter has stored in this browser: every script, all
+ * undo history, settings, theme, zoom and keyboard remapping. Files saved to
+ * disk are not touched. The caller should reload afterwards, since the app's
+ * state in memory still holds what was erased.
+ */
+export async function eraseEverything(): Promise<void> {
+  erased = true;
+
+  // Tell other open tabs first, so they stop saving before the data goes.
+  try {
+    const channel = new BroadcastChannel(ERASE_CHANNEL);
+    channel.postMessage('erased');
+    channel.close();
+  } catch {
+    /* no BroadcastChannel: other tabs find out when they reload */
+  }
+
+  await Promise.all([closeDatabase(dbPromise), closeDatabase(historyPromise)]);
+  dbPromise = null;
+  historyPromise = null;
+  await Promise.all([deleteDatabase(DB_NAME), deleteDatabase(HISTORY_DB)]);
+
+  try {
+    const keys: string[] = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (key?.startsWith(LOCAL_PREFIX)) keys.push(key);
+    }
+    keys.forEach((key) => localStorage.removeItem(key));
+  } catch {
+    /* storage blocked: there was nothing kept there to begin with */
+  }
+}
+
+/** Another tab erased everything: stop writing at once and start over empty. */
+export function listenForErase(): void {
+  try {
+    const channel = new BroadcastChannel(ERASE_CHANNEL);
+    channel.onmessage = () => {
+      erased = true;
+      window.location.reload();
+    };
+  } catch {
+    /* no BroadcastChannel */
+  }
 }
 
 export function newScriptId(): string {

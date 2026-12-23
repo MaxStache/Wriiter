@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
+import { useStrings } from '../hooks/useStrings';
+import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 
 interface GoToPageProps {
   pageCount: number;
@@ -15,6 +17,7 @@ interface GoToPageProps {
  * ⌘G, a number, Enter — the panel never needs to be read or aimed at.
  */
 export default function GoToPage({ pageCount, currentPage, onGo, onClose }: GoToPageProps) {
+  const t = useStrings();
   const [value, setValue] = useState('');
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -52,48 +55,57 @@ export default function GoToPage({ pageCount, currentPage, onGo, onClose }: GoTo
   }
 
   return (
-    <div className="goto__scrim" onMouseDown={onClose}>
-      <div
-        className="goto"
-        role="dialog"
-        aria-label="Go to page"
-        onMouseDown={(event) => event.stopPropagation()}
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent
+        aria-describedby={undefined}
+        overlayClassName="z-[6] bg-[color-mix(in_srgb,var(--background)_62%,transparent)] pt-[18vh]"
+        className="max-w-[272px] rounded-[9px] px-[18px] pt-4 pb-[14px] font-ui"
         onKeyDown={onKeyDown}
+        // Whoever opened this puts the caret where it belongs; Radix handing
+        // focus back would undo that.
+        onCloseAutoFocus={(event) => event.preventDefault()}
       >
-        <div className="goto__field">
-          <label className="goto__label" htmlFor="goto-page">
-            Go to page
-          </label>
+        <div className="flex items-baseline gap-2">
+          <DialogTitle asChild>
+            <label className="flex-none text-[12.5px] font-normal text-muted-foreground" htmlFor="goto-page">
+              {t.goTo.title}
+            </label>
+          </DialogTitle>
+          {/* The number is the one thing being typed, so it is the one thing set
+              in the script face at reading size. */}
           <input
             id="goto-page"
             ref={inputRef}
-            className="goto__input"
+            className="w-full min-w-0 border-b border-border bg-transparent py-1 text-right font-script text-[17px] text-foreground focus:border-primary focus:outline-none"
             inputMode="numeric"
             autoComplete="off"
             placeholder={currentPage ? String(currentPage) : '1'}
             value={value}
             onChange={(event) => setValue(event.target.value.replace(/[^0-9]/g, ''))}
           />
-          <span className="goto__of">of {pageCount}</span>
+          <span className="flex-none text-[12.5px] text-muted-foreground">{t.goTo.of(pageCount)}</span>
         </div>
 
-        <div className="goto__ends">
-          <button type="button" className="goto__end" onClick={() => go(1)}>
-            First page
+        <div className="mt-[14px] flex gap-1.5">
+          <button type="button" className={END} onClick={() => go(1)}>
+            {t.goTo.first}
           </button>
-          <button type="button" className="goto__end" onClick={() => go(pageCount)}>
-            Last page
+          <button type="button" className={END} onClick={() => go(pageCount)}>
+            {t.goTo.last}
           </button>
         </div>
 
-        <div className="goto__hint">
+        <div className="mt-[11px] text-[11.5px] text-muted-foreground">
           {value.trim() === ''
-            ? 'Type a number, then Enter'
+            ? t.goTo.typeNumber
             : valid
-              ? `Enter to go to page ${asked}`
-              : `This script has ${pageCount} page${pageCount === 1 ? '' : 's'}`}
+              ? t.goTo.enterToGo(asked)
+              : t.goTo.hasPages(pageCount)}
         </div>
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   );
 }
+
+const END =
+  'flex-[1_1_0] rounded-[6px] border border-border bg-background px-2 py-1.5 font-ui text-[12px] text-foreground hover:border-primary hover:text-primary';

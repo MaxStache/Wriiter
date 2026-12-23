@@ -1,5 +1,5 @@
 import { useReducer } from 'react';
-import { SUCCESSOR } from '../lib/elementRules';
+import { successorOf } from '../lib/writingPrefs';
 import { element } from '../lib/types';
 import { canPairWithPrevious, speechCue } from '../lib/dual';
 import { moveScene } from '../lib/scenes';
@@ -141,8 +141,9 @@ export function reducer(state: EditorState, action: EditorAction): EditorState {
       }
       const before = current.text.slice(0, action.start);
       const after = current.text.slice(action.end);
-      // Splitting a paragraph keeps its type; Enter at the end starts the successor.
-      const nextType = after.length > 0 ? current.type : SUCCESSOR[current.type];
+      // Splitting a paragraph keeps its type; Enter at the end starts the
+      // successor, which the writer may have changed in Settings.
+      const nextType = after.length > 0 ? current.type : successorOf(current.type);
       const created = element(nextType, after);
 
       const next = elements.slice();

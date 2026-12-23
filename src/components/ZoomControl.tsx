@@ -1,6 +1,19 @@
-import { useEffect, useRef, useState } from 'react';
 import { ZOOM_STEPS, zoomLabel } from '../lib/zoom';
 import type { ZoomSetting } from '../lib/zoom';
+import { useStrings } from '../hooks/useStrings';
+import { cn } from '@/lib/utils';
+import { Button } from '@/components/ui/button';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+
+const ITEM = 'items-baseline justify-between gap-[14px] rounded-[5px] px-[9px] py-1.5 text-[12.5px] data-[highlighted]:bg-background';
+const ON = 'font-medium text-primary';
+const HINT = 'flex-none text-[11px] font-normal text-muted-foreground';
 
 interface ZoomControlProps {
   zoom: ZoomSetting;
@@ -15,69 +28,28 @@ interface ZoomControlProps {
  * its calm by holding as few things as possible.
  */
 export default function ZoomControl({ zoom, resolved, onChange }: ZoomControlProps) {
-  const [open, setOpen] = useState(false);
-  const wrapRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    function onDown(event: MouseEvent) {
-      if (!wrapRef.current?.contains(event.target as Node)) setOpen(false);
-    }
-    function onKey(event: KeyboardEvent) {
-      if (event.key === 'Escape') setOpen(false);
-    }
-    document.addEventListener('mousedown', onDown);
-    document.addEventListener('keydown', onKey);
-    return () => {
-      document.removeEventListener('mousedown', onDown);
-      document.removeEventListener('keydown', onKey);
-    };
-  }, [open]);
-
-  function pick(next: ZoomSetting) {
-    onChange(next);
-    setOpen(false);
-  }
+  const t = useStrings();
 
   return (
-    <div className="zoom" ref={wrapRef}>
-      <button
-        type="button"
-        className="action"
-        aria-haspopup="menu"
-        aria-expanded={open}
-        onClick={() => setOpen((o) => !o)}
-        title="Page size"
-      >
-        {zoomLabel(zoom, resolved)}
-      </button>
+    <DropdownMenu modal={false}>
+      <DropdownMenuTrigger asChild>
+        <Button title={t.zoom.pageSize}>{zoom === 'fit' ? t.zoom.fit : zoomLabel(zoom, resolved)}</Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent className="min-w-[172px] rounded-lg shadow-[0_12px_34px_var(--shadow)]">
+        <DropdownMenuItem className={cn(ITEM, zoom === 'fit' && ON)} onSelect={() => onChange('fit')}>
+          <span>{t.zoom.fitWindow}</span>
+          <span className={HINT}>{Math.round(resolved * 100)}%</span>
+        </DropdownMenuItem>
 
-      {open && (
-        <div className="zoom__menu" role="menu">
-          <button
-            type="button"
-            className={zoom === 'fit' ? 'zoom__item zoom__item--on' : 'zoom__item'}
-            onClick={() => pick('fit')}
-          >
-            <span>Fit the window</span>
-            <span className="zoom__hint">{Math.round(resolved * 100)}%</span>
-          </button>
+        <DropdownMenuSeparator />
 
-          <div className="zoom__rule" />
-
-          {ZOOM_STEPS.map((step) => (
-            <button
-              key={step}
-              type="button"
-              className={zoom === step ? 'zoom__item zoom__item--on' : 'zoom__item'}
-              onClick={() => pick(step)}
-            >
-              <span>{Math.round(step * 100)}%</span>
-              {step === 1 && <span className="zoom__hint">true size</span>}
-            </button>
-          ))}
-        </div>
-      )}
-    </div>
+        {ZOOM_STEPS.map((step) => (
+          <DropdownMenuItem key={step} className={cn(ITEM, zoom === step && ON)} onSelect={() => onChange(step)}>
+            <span>{Math.round(step * 100)}%</span>
+            {step === 1 && <span className={HINT}>{t.zoom.trueSize}</span>}
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }

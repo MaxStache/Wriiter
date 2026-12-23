@@ -2,6 +2,11 @@ import { useEffect, useRef } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { hint, useKeymap } from '../hooks/useKeymap';
 import { comboLabel, withShift } from '../lib/keymap';
+import { useStrings } from '../hooks/useStrings';
+import { Button } from '@/components/ui/button';
+
+const FIELD =
+  'w-[124px] rounded-[5px] border border-border bg-background px-2 py-[5px] font-script text-[11.5px] text-foreground focus:border-primary focus:outline-none';
 
 interface FindBarProps {
   query: string;
@@ -31,6 +36,7 @@ export default function FindBar({
   onClose,
 }: FindBarProps) {
   const keymap = useKeymap();
+  const t = useStrings();
   const field = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -50,46 +56,49 @@ export default function FindBar({
   }
 
   return (
-    <div className="find" role="search">
+    <div
+      className="fixed top-[58px] right-4 z-[5] flex items-center gap-1 rounded-lg border border-border bg-card px-2 py-1.5 shadow-float print:hidden"
+      role="search"
+    >
       <input
         ref={field}
-        className="find__field"
+        className={FIELD}
         value={query}
-        placeholder="Find"
+        placeholder={t.find.find}
         onChange={(e) => onQuery(e.target.value)}
         onKeyDown={handleKeyDown}
       />
 
-      <span className="find__count">
-        {query.length === 0 ? '' : matchCount === 0 ? 'none' : `${matchIndex + 1}/${matchCount}`}
+      <span className="min-w-[42px] text-center font-script text-[10px] text-muted-foreground">
+        {query.length === 0 ? '' : matchCount === 0 ? t.find.none : `${matchIndex + 1}/${matchCount}`}
       </span>
 
-      <button className="action" onClick={onPrevious} title={`Previous${keymap.goTo[0] ? ` (${comboLabel(withShift(keymap.goTo[0]))})` : ''}`}
-        aria-label="Previous match">
+      <Button onClick={onPrevious} title={`${t.find.previous}${keymap.goTo[0] ? ` (${comboLabel(withShift(keymap.goTo[0]))})` : ''}`}
+        aria-label={t.find.previousMatch}>
         &#8249;
-      </button>
-      <button className="action" onClick={onNext} title={`Next${hint(keymap, 'goTo')}`} aria-label="Next match">
+      </Button>
+      <Button onClick={onNext} title={`${t.find.next}${hint(keymap, 'goTo')}`} aria-label={t.find.nextMatch}>
         &#8250;
-      </button>
+      </Button>
 
       <input
-        className="find__field"
+        className={FIELD}
         value={replacement}
-        placeholder="Replace"
+        placeholder={t.find.replace}
         onChange={(e) => onReplacement(e.target.value)}
         onKeyDown={handleKeyDown}
       />
 
-      <button className="action" onClick={onReplaceOne} disabled={matchIndex < 0}>
-        Replace
-      </button>
-      <button className="action" onClick={onReplaceAll} disabled={matchCount === 0}>
-        All
-      </button>
+      <Button onClick={onReplaceOne} disabled={matchIndex < 0}>
+        {t.find.replaceOne}
+      </Button>
+      <Button onClick={onReplaceAll} disabled={matchCount === 0}>
+        {t.find.replaceAll}
+      </Button>
 
-      <button className="action" onClick={onClose} title="Close (Esc)" aria-label="Close">
+      <Button onClick={onClose} title={t.find.closeTitle} aria-label={t.common.close}>
         &times;
-      </button>
+      </Button>
     </div>
   );
 }

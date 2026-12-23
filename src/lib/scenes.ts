@@ -1,4 +1,6 @@
 import { splitCue, splitSlug } from './elementRules';
+import { prefixMatcher } from './terms';
+import type { Terms } from './terms';
 import type { Page } from './paginate';
 import type { ScriptElement } from './types';
 
@@ -24,18 +26,16 @@ export interface CharacterEntry {
   speeches: number;
 }
 
-function classify(text: string): Pick<SceneEntry, 'kind' | 'location' | 'time' | 'label'> {
-  const slug = splitSlug(text);
+function classify(
+  text: string,
+  terms?: Terms,
+): Pick<SceneEntry, 'kind' | 'location' | 'time' | 'label'> {
+  const slug = splitSlug(text, terms);
   if (!slug) {
     return { kind: null, location: text.trim().toUpperCase(), time: '', label: text.trim().toUpperCase() };
   }
 
-  const prefix = slug.prefix.toUpperCase();
-  const kind: SceneKind = /I\s*\/\s*E|INT\.?\s*\/|EXT\.?\s*\//.test(prefix)
-    ? 'both'
-    : prefix.startsWith('EXT') || prefix.startsWith('EST')
-      ? 'ext'
-      : 'int';
+  const kind: SceneKind = prefixMatcher(terms).kindOf(slug.prefix);
 
   // The sidebar mirrors the page, and the page shows headings in capitals.
   const location = slug.location.toUpperCase();
@@ -48,7 +48,7 @@ function classify(text: string): Pick<SceneEntry, 'kind' | 'location' | 'time' |
   };
 }
 
-export function sceneList(elements: ScriptElement[], pages: Page[]): SceneEntry[] {
+export function sceneList(elements: ScriptElement[], pages: Page[], terms?: Terms): SceneEntry[] {
   const pageOf = new Map<string, number>();
   for (const page of pages) {
     for (const slice of page.slices) {
@@ -64,7 +64,7 @@ export function sceneList(elements: ScriptElement[], pages: Page[]): SceneEntry[
       index,
       number: scenes.length + 1,
       page: pageOf.get(el.id) ?? 1,
-      ...classify(el.text),
+      ...classify(el.text, terms),
     });
   });
   return scenes;

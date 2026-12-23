@@ -1,5 +1,8 @@
+import { getStrings } from './language';
+import { getDefaultPageSetup } from './pageDefault';
+import { getDefaultTerms } from './termsDefault';
 import { sampleScript } from './sample';
-import { defaultSettings, listScripts, putScript, readSettings } from './storage';
+import { defaultSettings, listScripts, putScript, readSettings, writeSettings } from './storage';
 import type { ScriptRecord, Settings } from './storage';
 import { element } from './types';
 import type { Script } from './types';
@@ -14,7 +17,9 @@ export interface Library {
 /** A new script still needs one element to put the caret in. */
 export function emptyScript(): Script {
   return {
-    title: 'Untitled',
+    title: getStrings().common.untitled,
+    terms: getDefaultTerms(),
+    page: getDefaultPageSetup(),
     author: '',
     basedOn: '',
     sceneNumbers: false,
@@ -27,7 +32,12 @@ export function emptyScript(): Script {
  * the same record instead of adding another. The in-memory guard below is not
  * enough on its own, since a module reload resets it.
  */
-const SAMPLE_ID = 'sample-harbor-motel';
+export const SAMPLE_ID = 'sample-harbor-motel';
+
+/** A fresh copy of the example script, as it was first shipped. */
+export function sampleRecord(): ScriptRecord {
+  return { id: SAMPLE_ID, updatedAt: Date.now(), script: structuredClone(sampleScript) };
+}
 
 let bootPromise: Promise<Library> | null = null;
 
@@ -45,26 +55,25 @@ function withTimeout<T>(work: Promise<T>): Promise<T> {
 
 async function load(): Promise<Library> {
   try {
-    const [settings, records] = await withTimeout(
+    const [stored, records] = await withTimeout(
       Promise.all([readSettings(), listScripts()]),
     );
+    if (stored.sampleSeeded) return { settings: stored, records, persistent: true };
 
-    // First run: seed the sample so the app is never a blank wall.
-    if (records.length === 0) {
-      const record: ScriptRecord = {
-        id: SAMPLE_ID,
-        updatedAt: Date.now(),
-        script: sampleScript,
-      };
-      await putScript(record);
-      return { settings, records: [record], persistent: true };
-    }
+    // First run: seed the sample so the app is never a blank wall. Only ever
+    // once: an empty shelf later on means the writer emptied it. A library
+    // from before this flag existed already has its scripts, so it gets none.
+    const settings = { ...stored, sampleSeeded: true };
+    await writeSettings(settings);
+    if (records.length > 0) return { settings, records, persistent: true };
 
-    return { settings, records, persistent: true };
+    const record = sampleRecord();
+    await putScript(record);
+    return { settings, records: [record], persistent: true };
   } catch {
     return {
       settings: defaultSettings,
-      records: [{ id: SAMPLE_ID, updatedAt: Date.now(), script: sampleScript }],
+      records: [sampleRecord()],
       persistent: false,
     };
   }

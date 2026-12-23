@@ -2,8 +2,12 @@ import { useCallback, useEffect, useState } from 'react';
 import Editor from './components/Editor';
 import StartScreen from './components/StartScreen';
 import { useTheme } from './hooks/useTheme';
+import { describeError } from './lib/errors';
+import { getStrings } from './lib/language';
+import { getDefaultPageSetup } from './lib/pageDefault';
+import { getDefaultTerms } from './lib/termsDefault';
 import { openFromDisk } from './lib/files';
-import { boot, emptyScript } from './lib/library';
+import { SAMPLE_ID, boot, emptyScript, sampleRecord } from './lib/library';
 import type { Library } from './lib/library';
 import type { Script } from './lib/types';
 import { deleteHistory, deleteScript, newScriptId, putScript, writeSettings } from './lib/storage';
@@ -106,7 +110,9 @@ export default function App() {
       const record: ScriptRecord = {
         id: newScriptId(),
         updatedAt: Date.now(),
-        script: opened.script,
+        // Fountain and Final Draft files carry no terms or page setup: they
+        // get the writer's defaults.
+        script: { terms: getDefaultTerms(), page: getDefaultPageSetup(), ...opened.script },
       };
       addRecord(record);
       setError(null);
@@ -115,7 +121,8 @@ export default function App() {
       remember(record.id);
     } catch (caught) {
       if ((caught as DOMException)?.name === 'AbortError') return;
-      setError(caught instanceof Error ? caught.message : 'That file could not be opened.');
+      const t = getStrings();
+      setError(describeError(caught, t, t.start.couldNotOpen));
     }
   }, [addRecord, remember]);
 
@@ -130,6 +137,9 @@ export default function App() {
     },
     [currentId],
   );
+
+  /** The example script back on the shelf, as first shipped. */
+  const restoreSample = useCallback(() => addRecord(sampleRecord()), [addRecord]);
 
   const startTutorial = useCallback(() => {
     setError(null);
@@ -164,7 +174,12 @@ export default function App() {
     );
   }, []);
 
-  if (!library) return <div className="booting" />;
+  if (!library) return <div />;
+
+  const sample = {
+    present: library.records.some((r) => r.id === SAMPLE_ID),
+    onRestore: restoreSample,
+  };
 
   if (sandbox) {
     return (
@@ -203,6 +218,7 @@ export default function App() {
         onToggleOpenLast={() =>
           remember(library.settings.lastScriptId, !library.settings.openLastOnLaunch)
         }
+        sample={sample}
       />
     );
   }
@@ -217,6 +233,7 @@ export default function App() {
       onToggleTheme={toggle}
       onBack={() => setCurrentId(null)}
       onSaved={onSaved}
+      sample={sample}
     />
   );
 }

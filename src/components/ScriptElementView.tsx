@@ -12,15 +12,21 @@ import {
   completeSceneHeading,
   normalizeTyping,
 } from '../lib/elementRules';
+import { getWritingPrefs } from '../lib/writingPrefs';
+import type { Terms } from '../lib/terms';
 import { TYPE_ACTIONS, getKeymap, matchAction } from '../lib/keymap';
 import type { PageSlice } from '../lib/paginate';
 import type { ElementType, ScriptElement } from '../lib/types';
+import { cn } from '@/lib/utils';
 
 /** What the editor can finish for you, drawn from the rest of the script. */
 export interface Suggestions {
   names: string[];
   locations: string[];
   times: string[];
+  extensions: string[];
+  /** The script's screenplay words: heading prefixes in particular. */
+  terms: Terms;
 }
 
 /** Every offset an action carries is absolute within the whole element. */
@@ -96,7 +102,9 @@ function ScriptElementView({ slice, element: el, actions, spellcheck }: Props) {
       ? inputType.startsWith('insert')
       : raw.length > lastLength.current;
 
-    const result = normalizeTyping(raw, getSelectionRange(node).end);
+    // Read now rather than on render: a change in Settings applies to the next key.
+    const prefs = getWritingPrefs();
+    const result = normalizeTyping(raw, getSelectionRange(node).end, prefs);
 
     let text = result.text;
     let selectionStart = result.caret;
@@ -106,10 +114,15 @@ function ScriptElementView({ slice, element: el, actions, spellcheck }: Props) {
     if (typingForward && result.caret === text.length) {
       const suggestions = actions.getSuggestions();
       const completion =
-        slice.type === 'character'
-          ? completeCharacter(text, suggestions.names)
-          : slice.type === 'scene_heading'
-            ? completeSceneHeading(text, suggestions.locations, suggestions.times)
+        slice.type === 'character' && prefs.completeNames
+          ? completeCharacter(text, suggestions.names, suggestions.extensions)
+          : slice.type === 'scene_heading' && prefs.completeHeadings
+            ? completeSceneHeading(
+                text,
+                suggestions.locations,
+                suggestions.times,
+                suggestions.terms,
+              )
             : null;
 
       if (completion) {
@@ -254,13 +267,20 @@ function ScriptElementView({ slice, element: el, actions, spellcheck }: Props) {
       ref={ref}
       data-element-id={el.id}
       data-char-start={slice.charStart}
-      className={[
-        'el',
-        style.align === 'right' ? 'el--right' : '',
-        style.upper ? 'el--upper' : '',
-      ]
-        .filter(Boolean)
-        .join(' ')}
+      // Drawn by CSS after the text, so it can never be typed into or saved.
+      data-suffix={slice.suffix}
+      data-type={slice.type}
+      // `el` only carries the drawn suffix (globals.css).
+      className={cn(
+        'el break-words whitespace-pre-wrap focus:outline-none',
+        style.align === 'right' && 'text-right',
+        // Scene headings, cues, transitions and shots are *shown* in capitals
+        // rather than stored that way, so a line keeps the case it was typed
+        // in even after it has been through a type it is capitalised in.
+        // Courier is monospace, so the transform cannot change where a line
+        // wraps.
+        style.upper && 'uppercase',
+      )}
       contentEditable
       suppressContentEditableWarning
       /*
@@ -311,6 +331,7 @@ export default memo(ScriptElementView, (previous, next) => {
     a.moreAfter === b.moreAfter &&
     a.speaker === b.speaker &&
     a.column === b.column &&
-    a.dualKey === b.dualKey
+    a.dualKey === b.dualKey &&
+    a.suffix === b.suffix
   );
 });

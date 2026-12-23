@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { ZoomSetting } from '../lib/zoom';
+import { readView, writeView } from '../lib/views';
 
 const KEY = 'wriiter.zoom';
 
@@ -17,9 +18,13 @@ function read(): ZoomSetting {
   return 'fit';
 }
 
-/** The page scale, remembered across reloads. Storage can throw, so it is guarded. */
-export function useZoom() {
-  const [zoom, setZoom] = useState<ZoomSetting>(read);
+/**
+ * The page scale, remembered across reloads. Storage can throw, so it is
+ * guarded. Given a script's id, that script's own zoom comes first; the last
+ * zoom used anywhere is still kept, for scripts that have none yet.
+ */
+export function useZoom(viewId: string | null = null) {
+  const [zoom, setZoom] = useState<ZoomSetting>(() => (viewId && readView(viewId).zoom) || read());
 
   useEffect(() => {
     try {
@@ -27,7 +32,8 @@ export function useZoom() {
     } catch {
       /* ignore */
     }
-  }, [zoom]);
+    if (viewId) writeView(viewId, { zoom });
+  }, [zoom, viewId]);
 
   const set = useCallback((next: ZoomSetting) => setZoom(next), []);
   return [zoom, set] as const;

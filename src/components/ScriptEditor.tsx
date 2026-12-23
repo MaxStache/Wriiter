@@ -1,8 +1,11 @@
+import { resolveTerms } from '../lib/terms';
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { MouseEvent as ReactMouseEvent } from 'react';
+import type { CSSProperties, MouseEvent as ReactMouseEvent } from 'react';
 import { flushSync } from 'react-dom';
 import ScriptElementView from './ScriptElementView';
 import TitlePage from './TitlePage';
+import { SHEET_CLASS } from './sheetClass';
+import { cn } from '@/lib/utils';
 import type { ElementActions } from './ScriptElementView';
 import { positionFromPoint, setSelection } from '../lib/caret';
 import { useSpanSelection } from '../hooks/useSpanSelection';
@@ -15,22 +18,25 @@ import {
   ELEMENT_STYLES,
   FONT_PX,
   LINE_H,
-  MARGIN_BOTTOM,
-  MARGIN_LEFT,
-  MARGIN_RIGHT,
-  MARGIN_TOP,
-  PAGE_H,
   PAGE_NUMBER_TOP,
-  PAGE_W,
+  pagePx,
 } from '../lib/layout';
+import { resolvePageSetup } from '../lib/pageSetup';
 import type { CaretCommand } from '../hooks/useScript';
+import { pageLines } from '../lib/paginate';
 import type { Page, PageSlice } from '../lib/paginate';
+import type { EditorFont } from '../lib/look';
+import { useEditorFont } from '../hooks/useLook';
 import type { Script } from '../lib/types';
 import { resolveZoom, setPageZoom } from '../lib/zoom';
 import type { ZoomSetting } from '../lib/zoom';
 
 interface ScriptEditorProps {
   pages: Page[];
+  /** The script as one endless page, in continuous view; null to draw real pages. */
+  flow: Page[] | null;
+  /** The face the page is drawn in on screen. */
+  font: EditorFont;
   script: Script;
   caret: CaretCommand | null;
   actions: ElementActions;
@@ -47,7 +53,6 @@ interface ScriptEditorProps {
 /** Gap between sheets, and the space above the first one. */
 const PAGE_GAP = 28;
 const DESK_TOP = 34;
-const SLOT = PAGE_H + PAGE_GAP;
 /** Sheets kept rendered either side of the view, so scrolling never shows a hole. */
 const OVERSCAN = 2;
 
@@ -88,6 +93,18 @@ const markerStyle = {
   width: (cueStyle.indent + cueStyle.width) * CHAR_W,
 };
 
+/** (MORE) and the repeated cue: the page's, not the writer's, so not editable. */
+const MARKER_CLASS = 'whitespace-pre-wrap break-words text-foreground';
+
+/*
+ * The wrapper around a sheet. On paper it goes back into normal flow, one per
+ * sheet: its width keeps it from stretching past the paper and carrying the
+ * sheet's contents off the edge, and it stays relative, not static, because a
+ * sheet is still the containing block for its own page number.
+ */
+const SLOT_CLASS =
+  'print:relative! print:top-auto! print:left-auto! print:m-0! print:w-[8.5in]! print:break-after-page print:last:break-after-auto';
+
 /* Inside a dual column the markers sit in the narrow measure, not the wide one. */
 const dualMarkerStyle = {
   paddingLeft: 0,
@@ -96,7 +113,9 @@ const dualMarkerStyle = {
 };
 
 export default function ScriptEditor({
-  pages,
+  pages: realPages,
+  flow,
+  font,
   script,
   caret,
   actions,
@@ -107,6 +126,28 @@ export default function ScriptEditor({
   onScale,
   spellcheck,
 }: ScriptEditorProps) {
+  /**
+   * Virtualisation keeps only the visible sheets in the DOM, which would print
+   * five pages of a ninety-page script. While the print dialog is open every
+   * page is rendered instead. flushSync, because beforeprint does not wait for
+   * React's usual asynchronous render before the browser lays the sheets out.
+   * Printing also always uses real pages, even in continuous view.
+   */
+  const [printing, setPrinting] = useState(false);
+  const continuous = !!flow && !printing;
+  const pages = continuous ? flow : realPages;
+  const face = useEditorFont(font);
+
+  const terms = useMemo(() => resolveTerms(script.terms), [script.terms]);
+  const setup = resolvePageSetup(script.page);
+  const sheet = pagePx(setup.paper);
+  const slotPx = sheet.height + PAGE_GAP;
+  // Scene heading style, set per script under Page.
+  const bodyClass = cn(
+    'font-script text-foreground',
+    setup.headingBold && '[&_[data-type=scene_heading]]:font-bold',
+    setup.headingUnderline && '[&_[data-type=scene_heading]]:underline [&_[data-type=scene_heading]]:underline-offset-3',
+  );
   const deskRef = useRef<HTMLElement>(null);
   const pagesRef = useRef<HTMLDivElement>(null);
   const elements = script.elements;
@@ -114,6 +155,11 @@ export default function ScriptEditor({
 
   // Slot 0 is the title page; the script's pages follow it.
   const slots = pages.length + 1;
+  // The continuous sheet is as long as what is written on it, and never
+  // shorter than a page.
+  const flowHeight = continuous
+    ? Math.max(sheet.height, sheet.marginTop + pageLines(pages[0]) * LINE_H + sheet.marginBottom)
+    : 0;
   const [view, setView] = useState({ first: 0, last: 2 });
 
   /**
@@ -132,13 +178,13 @@ export default function ScriptEditor({
     return () => observer.disconnect();
   }, []);
 
-  const scale = resolveZoom(zoom, deskWidth);
+  const scale = resolveZoom(zoom, deskWidth, sheet.width);
   // Written before anything measures a rect this render: the caret maths and
   // the selection overlay both read it back out of the module.
   setPageZoom(scale);
 
   /** A sheet's slot, in the desk's own unscaled pixels. */
-  const slotHeight = SLOT * scale;
+  const slotHeight = slotPx * scale;
 
   // The desk is the only thing that knows how much room there really is, so
   // the readout follows the measurement rather than guessing at a sidebar.
@@ -173,14 +219,6 @@ export default function ScriptEditor({
       if (frame) cancelAnimationFrame(frame);
     };
   }, [slots, slotHeight]);
-
-  /**
-   * Virtualisation keeps only the visible sheets in the DOM, which would print
-   * five pages of a ninety-page script. While the print dialog is open every
-   * page is rendered instead. flushSync, because beforeprint does not wait for
-   * React's usual asynchronous render before the browser lays the sheets out.
-   */
-  const [printing, setPrinting] = useState(false);
 
   useEffect(() => {
     const open = () => flushSync(() => setPrinting(true));
@@ -368,15 +406,30 @@ export default function ScriptEditor({
   }
 
   return (
-    <main className="desk" ref={deskRef} style={{ paddingTop: DESK_TOP }}>
+    <main
+      data-desk
+      className="flex grow items-start justify-center overflow-x-hidden overflow-y-auto pb-[60px] print:block! print:h-auto! print:overflow-visible! print:p-0!"
+      ref={deskRef} style={{ paddingTop: DESK_TOP }}>
+      {/* The print dialog's paper follows the script's, or A4 would print on Letter. */}
+      <style>{`@media print { @page { size: ${setup.paper === 'a4' ? 'A4' : 'letter'}; margin: 0; } }`}</style>
       <div
-        className="pages"
+        // Sheets are placed by arithmetic, so only the ones on screen need to
+        // exist. Each one is positioned inline.
+        className="relative flex-none print:static! print:h-auto! print:w-auto!"
         ref={pagesRef}
-        style={{ width: PAGE_W, height: slots * SLOT - PAGE_GAP, zoom: scale }}
+        style={
+          {
+            width: sheet.width,
+            height: continuous ? slotPx + flowHeight : slots * slotPx - PAGE_GAP,
+            zoom: scale,
+            '--script-font': face.stack,
+            letterSpacing: face.tracking || undefined,
+          } as CSSProperties
+        }
       >
         {(printing || view.first === 0) && (
-          <div className="slot" style={{ position: 'absolute', left: 0, top: 0 }}>
-            <TitlePage script={script} onChange={onMeta} />
+          <div className={SLOT_CLASS} style={{ position: 'absolute', left: 0, top: 0 }}>
+            <TitlePage script={script} onChange={onMeta} width={sheet.width} height={sheet.height} />
           </div>
         )}
 
@@ -385,38 +438,38 @@ export default function ScriptEditor({
           if (!printing && (slot < view.first || slot > view.last)) return null;
           return (
           <div
-            className="page slot"
+            className={cn(SHEET_CLASS, SLOT_CLASS)}
             key={page.number}
             onMouseDown={placeCaret}
             style={{
-              // Inline, because .page sets position: relative for its page
+              // Inline, because the sheet is position: relative for its page
               // number and would otherwise tie with the class on specificity.
               position: 'absolute',
               left: 0,
-              top: slot * SLOT,
-              width: PAGE_W,
-              height: PAGE_H,
-              paddingTop: MARGIN_TOP,
-              paddingLeft: MARGIN_LEFT,
-              paddingRight: MARGIN_RIGHT,
-              paddingBottom: MARGIN_BOTTOM,
+              top: slot * slotPx,
+              width: sheet.width,
+              height: continuous ? flowHeight : sheet.height,
+              paddingTop: sheet.marginTop,
+              paddingLeft: sheet.marginLeft,
+              paddingRight: sheet.marginRight,
+              paddingBottom: sheet.marginBottom,
             }}
           >
             {page.number > 1 && (
               <div
-                className="page__number"
-                style={{ top: PAGE_NUMBER_TOP, right: MARGIN_RIGHT, fontSize: FONT_PX }}
+                className="absolute font-script text-muted-foreground"
+                style={{ top: PAGE_NUMBER_TOP, right: sheet.marginRight, fontSize: FONT_PX }}
               >
                 {page.number}.
               </div>
             )}
 
-            <div className="page__body" style={{ fontSize: FONT_PX, lineHeight: `${LINE_H}px` }}>
+            <div className={bodyClass} style={{ fontSize: FONT_PX, lineHeight: `${LINE_H}px` }}>
               {rowsFor(page).map((row) => {
                 if (row.kind === 'dual') {
                   return (
                     <div
-                      className="dual"
+                      className="flex items-start"
                       key={row.key}
                       style={{
                         marginTop: row.blankBefore * LINE_H,
@@ -426,7 +479,7 @@ export default function ScriptEditor({
                       {([row.left, row.right] as const).map((column, side) => (
                         <div
                           key={side}
-                          className="dual__column"
+                          className="flex-none"
                           style={{
                             width: DUAL_COLUMN * CHAR_W,
                             marginLeft: side === 1 ? (DUAL_RIGHT_OFFSET - DUAL_COLUMN) * CHAR_W : 0,
@@ -438,8 +491,8 @@ export default function ScriptEditor({
                             return (
                               <Fragment key={`${slice.elementId}:${slice.charStart}`}>
                                 {slice.continued && (
-                                  <div className="el el--marker" style={dualMarkerStyle}>
-                                    {slice.speaker} (CONT&rsquo;D)
+                                  <div className={MARKER_CLASS} style={dualMarkerStyle}>
+                                    {slice.speaker} ({terms.contd})
                                   </div>
                                 )}
                                 <ScriptElementView
@@ -449,8 +502,8 @@ export default function ScriptEditor({
                                   spellcheck={spellcheck}
                                 />
                                 {slice.moreAfter && (
-                                  <div className="el el--marker" style={dualMarkerStyle}>
-                                    (MORE)
+                                  <div className={MARKER_CLASS} style={dualMarkerStyle}>
+                                    ({terms.more})
                                   </div>
                                 )}
                               </Fragment>
@@ -468,14 +521,14 @@ export default function ScriptEditor({
                 return (
                   <Fragment key={`${slice.elementId}:${slice.charStart}`}>
                     {slice.continued && (
-                      <div className="el el--marker" style={markerStyle}>
-                        {slice.speaker} (CONT&rsquo;D)
+                      <div className={MARKER_CLASS} style={markerStyle}>
+                        {slice.speaker} ({terms.contd})
                       </div>
                     )}
                     <ScriptElementView slice={slice} element={el} actions={actions} spellcheck={spellcheck} />
                     {slice.moreAfter && (
-                      <div className="el el--marker" style={markerStyle}>
-                        (MORE)
+                      <div className={MARKER_CLASS} style={markerStyle}>
+                        ({terms.more})
                       </div>
                     )}
                   </Fragment>
@@ -487,11 +540,11 @@ export default function ScriptEditor({
         })}
 
         {rects.length > 0 && (
-          <div className="spanlayer" aria-hidden="true">
+          <div className="pointer-events-none absolute inset-0 print:hidden" aria-hidden="true">
             {rects.map((rect, i) => (
               <div
                 key={i}
-                className="spanlayer__rect"
+                className="absolute rounded-[1px] bg-int opacity-[0.26]"
                 style={{
                   left: rect.left,
                   top: rect.top,

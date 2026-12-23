@@ -3,7 +3,7 @@ import type { ElementType } from './types';
 /**
  * Every measurement in Wriiter comes from here.
  *
- * Industry-standard screenplay geometry: US Letter, Courier 12pt, 10 characters
+ * Industry-standard screenplay geometry: US Letter (or A4), Courier 12pt, 10 characters
  * per inch, 6 lines per inch. At 96 dpi that makes one character 9.6px wide and
  * one line exactly 16px tall, which is why the editor can render to true scale
  * and the PDF can match it line for line.
@@ -35,6 +35,62 @@ export const COLUMNS = Math.round((PAGE_W - MARGIN_LEFT - MARGIN_RIGHT) / CHAR_W
 
 /** Page number sits half an inch down, flush with the right margin. */
 export const PAGE_NUMBER_TOP = 0.5 * DPI;
+
+export type PaperSize = 'letter' | 'a4';
+
+/** One sheet's measurements, in inches, so the editor (px) and PDF (pt) share them. */
+export interface Paper {
+  width: number;
+  height: number;
+  marginLeft: number;
+  marginRight: number;
+  marginTop: number;
+  linesPerPage: number;
+}
+
+/**
+ * A4 is a little narrower and taller than Letter. The left margin stays where
+ * binding needs it and the right one gives way, so the 60-character measure —
+ * and so every line wrap — is identical on both. The extra height buys four
+ * more lines with the same top and bottom margins.
+ */
+export const PAPERS: Record<PaperSize, Paper> = {
+  letter: { width: 8.5, height: 11, marginLeft: 1.5, marginRight: 1, marginTop: 1, linesPerPage: 55 },
+  a4: {
+    width: 210 / 25.4,
+    height: 297 / 25.4,
+    marginLeft: 1.5,
+    marginRight: 210 / 25.4 - 1.5 - 6,
+    marginTop: 1,
+    linesPerPage: 59,
+  },
+};
+
+/** A sheet in screen pixels, for the editor. */
+export interface PagePx {
+  width: number;
+  height: number;
+  marginLeft: number;
+  marginRight: number;
+  marginTop: number;
+  marginBottom: number;
+  linesPerPage: number;
+}
+
+export function pagePx(size: PaperSize = 'letter'): PagePx {
+  const paper = PAPERS[size];
+  const height = paper.height * DPI;
+  const marginTop = paper.marginTop * DPI;
+  return {
+    width: paper.width * DPI,
+    height,
+    marginLeft: paper.marginLeft * DPI,
+    marginRight: paper.marginRight * DPI,
+    marginTop,
+    marginBottom: height - marginTop - paper.linesPerPage * LINE_H,
+    linesPerPage: paper.linesPerPage,
+  };
+}
 
 export interface ElementStyle {
   /** Characters of indent from the left margin. */

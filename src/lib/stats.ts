@@ -12,14 +12,14 @@ export function wordCount(elements: ScriptElement[]): number {
 }
 
 /** Pages run about a minute each; the last page counts only what it holds. */
-export function runtimeMinutes(pages: Page[]): number {
+export function runtimeMinutes(pages: Page[], linesPerPage = LINES_PER_PAGE): number {
   if (pages.length === 0) return 0;
   const last = pages[pages.length - 1];
   const filled = last.slices.reduce(
     (n, s) => n + s.blankBefore + s.lineCount + (s.continued ? 1 : 0) + (s.moreAfter ? 1 : 0),
     0,
   );
-  return pages.length - 1 + filled / LINES_PER_PAGE;
+  return pages.length - 1 + filled / linesPerPage;
 }
 
 export function formatRuntime(minutes: number): string {

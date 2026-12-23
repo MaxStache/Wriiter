@@ -1,16 +1,27 @@
 import { useState } from 'react';
 import type { DragEvent } from 'react';
-import type { CharacterEntry, SceneEntry, SceneKind } from '../lib/scenes';
+import type { CharacterEntry, SceneEntry } from '../lib/scenes';
+import { kindTag } from '../lib/terms';
+import type { Terms } from '../lib/terms';
+import { useStrings } from '../hooks/useStrings';
+import { cn } from '@/lib/utils';
+
+const LABEL = 'text-[11px] font-semibold text-muted-foreground';
+const COUNT = 'text-[11px] text-muted-foreground opacity-80';
+/** The gap the dragged scene would drop into. */
+const DROP_LINE =
+  "before:absolute before:inset-x-[10px] before:top-[-1px] before:h-[2px] before:rounded-[1px] before:bg-primary before:content-['']";
 
 interface SceneNavigatorProps {
   scenes: SceneEntry[];
+  /** The script's own words, so the INT/EXT tags read as its headings do. */
+  terms: Terms;
   characters: CharacterEntry[];
   activeSceneNumber: number | null;
   onSelect: (elementId: string) => void;
   onMove: (from: number, to: number) => void;
 }
 
-const KIND_WORD: Record<SceneKind, string> = { int: 'INT', ext: 'EXT', both: 'INT/EXT' };
 
 /**
  * Scenes, one per row, two lines each.
@@ -21,12 +32,14 @@ const KIND_WORD: Record<SceneKind, string> = { int: 'INT', ext: 'EXT', both: 'IN
  */
 export default function SceneNavigator({
   scenes,
+  terms,
   characters,
   activeSceneNumber,
   onSelect,
   onMove,
 }: SceneNavigatorProps) {
   // Where a dragged scene would land, as a slot between rows (0 … scenes.length).
+  const t = useStrings();
   const [dragging, setDragging] = useState<number | null>(null);
   const [slot, setSlot] = useState<number | null>(null);
 
@@ -47,17 +60,17 @@ export default function SceneNavigator({
   }
 
   return (
-    <aside className="sidebar">
-      <div className="sidebar__head">
-        <span className="sidebar__label">Scenes</span>
-        <span className="sidebar__count">{scenes.length}</span>
+    <aside className="min-w-0 flex-[0_0_300px] overflow-y-auto border-r border-border bg-muted pt-[14px] pb-5 font-ui print:hidden">
+      <div className="flex items-baseline justify-between px-[18px] pb-[10px]">
+        <span className={LABEL}>{t.scenes.title}</span>
+        <span className={COUNT}>{scenes.length}</span>
       </div>
 
-      <div className="sidebar__list" onDragLeave={() => setSlot(null)} onDrop={drop}>
+      <div className="flex flex-col" onDragLeave={() => setSlot(null)} onDrop={drop}>
         {scenes.map((scene, index) => (
           <div
             key={scene.elementId}
-            className={slot === index ? 'scenerow scenerow--before' : 'scenerow'}
+            className={cn('relative', slot === index && DROP_LINE)}
             draggable
             onDragStart={(event) => {
               event.dataTransfer.effectAllowed = 'move';
@@ -71,31 +84,40 @@ export default function SceneNavigator({
           >
             <button
               type="button"
-              className={[
-                'scene',
-                scene.number === activeSceneNumber ? 'scene--active' : '',
-                dragging === index ? 'scene--dragging' : '',
-              ]
-                .filter(Boolean)
-                .join(' ')}
+              className={cn(
+                'flex w-full cursor-grab items-start gap-[10px] border-l-2 border-transparent bg-transparent px-[18px] pt-2 pb-[9px] text-left font-[inherit] text-foreground hover:bg-card',
+                scene.number === activeSceneNumber && 'border-l-primary bg-card',
+                dragging === index && 'opacity-40',
+              )}
               onClick={() => onSelect(scene.elementId)}
-              title="Drag to reorder"
+              title={t.scenes.dragToReorder}
             >
-              <span className="scene__number">{scene.number}</span>
+              <span className="flex-[0_0_16px] pt-px text-[10.5px] text-muted-foreground tabular-nums">{scene.number}</span>
 
-              <span className="scene__body">
-                <span className={scene.location ? 'scene__name' : 'scene__name scene__name--empty'}>
-                  {scene.location || 'Untitled scene'}
+              <span className="flex min-w-0 grow flex-col gap-[3px]">
+                {/* The one thing worth scanning for gets the width and the weight. */}
+                <span
+                  className={cn(
+                    'truncate text-[12.5px] leading-4 text-foreground',
+                    !scene.location && 'text-muted-foreground italic',
+                  )}
+                >
+                  {scene.location || t.scenes.untitledScene}
                 </span>
 
-                <span className="scene__meta">
+                <span className="flex items-center gap-2 text-[10.5px] text-muted-foreground">
                   {scene.kind && (
-                    <span className={`scene__kind scene__kind--${scene.kind === 'both' ? 'int' : scene.kind}`}>
-                      {KIND_WORD[scene.kind]}
+                    <span
+                      className={cn(
+                        'font-semibold tracking-[0.4px]',
+                        scene.kind === 'ext' ? 'text-ext' : 'text-int',
+                      )}
+                    >
+                      {kindTag(scene.kind, terms)}
                     </span>
                   )}
                   {scene.time && <span>{scene.time}</span>}
-                  <span className="scene__page">p.{scene.page}</span>
+                  <span className="ml-auto tabular-nums">{t.scenes.page(scene.page)}</span>
                 </span>
               </span>
             </button>
@@ -103,9 +125,7 @@ export default function SceneNavigator({
         ))}
 
         <div
-          className={
-            slot === scenes.length ? 'scenerow scenerow--before scenerow--end' : 'scenerow scenerow--end'
-          }
+          className={cn('relative h-3', slot === scenes.length && DROP_LINE)}
           onDragOver={(event) => {
             event.preventDefault();
             setSlot(scenes.length);
@@ -114,16 +134,16 @@ export default function SceneNavigator({
       </div>
 
       {characters.length > 0 && (
-        <details className="cast">
-          <summary className="cast__summary">
-            <span className="sidebar__label">Characters</span>
-            <span className="sidebar__count">{characters.length}</span>
+        <details className="mt-[18px] border-t border-border pt-[14px]">
+          <summary className="flex list-none items-baseline justify-between px-[18px] [&::-webkit-details-marker]:hidden">
+            <span className={LABEL}>{t.scenes.characters}</span>
+            <span className={COUNT}>{characters.length}</span>
           </summary>
-          <div className="cast__list">
+          <div className="flex flex-col gap-[7px] px-[18px] pt-3">
             {characters.map((character) => (
-              <div className="cast__row" key={character.name}>
+              <div className="flex justify-between text-[12px]" key={character.name}>
                 <span>{character.name}</span>
-                <span className="cast__count" title="speeches">
+                <span className="text-muted-foreground tabular-nums" title={t.scenes.speeches}>
                   {character.speeches}
                 </span>
               </div>

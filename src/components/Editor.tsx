@@ -9,10 +9,14 @@ import SceneNavigator from './SceneNavigator';
 import ScriptEditor from './ScriptEditor';
 import InfoBar from './InfoBar';
 import SettingsSheet from './SettingsSheet';
+import type { SampleControl } from './SettingsSheet';
 import ShortcutsSheet from './ShortcutsSheet';
 import TopBar from './TopBar';
 import type { ElementActions } from './ScriptElementView';
 import { usePersistedFlag } from '../hooks/usePersistedFlag';
+import { useWritingPrefs } from '../hooks/useWritingPrefs';
+import { allExtensions, getWritingPrefs } from '../lib/writingPrefs';
+import { resolveTerms } from '../lib/terms';
 import { getKeymap, matchAction } from '../lib/keymap';
 import { useScript } from '../hooks/useScript';
 import type { Theme } from '../hooks/useTheme';
@@ -27,7 +31,13 @@ import { saveAs, saveToHandle } from '../lib/files';
 import { parseScreenplay } from '../lib/fountain';
 import { exportScript } from '../lib/export';
 import type { ExportFormat } from '../lib/export';
+import { PAPERS } from '../lib/layout';
+import { paginateOptions, paginateScript, resolvePageSetup } from '../lib/pageSetup';
 import { paginate } from '../lib/paginate';
+import { dayOf, getGoal, recordWords, setGoal, wordsToday } from '../lib/goal';
+import { useGoal } from '../hooks/useGoal';
+import { useLook } from '../hooks/useLook';
+import { useScenesOpen } from '../hooks/useScenesOpen';
 import { findMatches } from '../lib/search';
 import { characterList, sceneList } from '../lib/scenes';
 import { formatRuntime, runtimeMinutes, wordCount } from '../lib/stats';
@@ -36,6 +46,8 @@ import type { ScriptRecord } from '../lib/storage';
 import { element } from '../lib/types';
 import { TUTORIAL_STEPS } from '../lib/tutorial';
 import type { ElementType, Script } from '../lib/types';
+import { useStrings } from '../hooks/useStrings';
+import { LANGUAGES, getStrings } from '../lib/language';
 
 interface EditorProps {
   record: ScriptRecord;
@@ -48,6 +60,7 @@ interface EditorProps {
   /** Runs the guided first scene over a sandbox script. */
   tutorial?: boolean;
   onTutorialDone?: (keep: boolean, script: Script) => void;
+  sample?: SampleControl;
 }
 
 type SaveState = 'saved' | 'dirty' | 'saving';
@@ -71,16 +84,21 @@ export default function Editor({
   onSaved,
   tutorial = false,
   onTutorialDone,
+  sample,
 }: EditorProps) {
   const { state, dispatch } = useScript(record.script);
   const { script, caret } = state;
 
-  const [scenesOpen, toggleScenes] = usePersistedFlag('wriiter.scenes', false);
+  const look = useLook();
+  // The tutorial's sandbox is thrown away, so it keeps no view of its own.
+  const viewId = look.perScriptView && !tutorial ? record.id : null;
+  const [scenesOpen, toggleScenes] = useScenesOpen(viewId);
   const [metricsOpen, toggleMetrics] = usePersistedFlag('wriiter.status', true);
   const [spellcheck, toggleSpellcheck] = usePersistedFlag('wriiter.spellcheck', true);
   const [focusedId, setFocusedId] = useState<string | null>(null);
 
   const [handle, setHandle] = useState<FileSystemFileHandle | null>(initialHandle);
+  const t = useStrings();
   const [saveState, setSaveState] = useState<SaveState>('saved');
   const [savedAt, setSavedAt] = useState<number | null>(null);
   const [fileNote, setFileNote] = useState<string | null>(null);
@@ -89,7 +107,7 @@ export default function Editor({
 
   const [findOpen, setFindOpen] = useState(false);
   const [gotoOpen, setGotoOpen] = useState(false);
-  const [zoom, setZoom] = useZoom();
+  const [zoom, setZoom] = useZoom(viewId);
   /** Reported by the editor, which is the only thing that measures the desk. */
   const [zoomResolved, setZoomResolved] = useState(1);
 
@@ -127,13 +145,18 @@ export default function Editor({
   const elementsRef = useRef(script.elements);
   elementsRef.current = script.elements;
 
+  // Your own words from Settings join the script's: re-derived when either changes.
+  const writingPrefs = useWritingPrefs();
+  const terms = useMemo(() => resolveTerms(script.terms), [script.terms]);
   const suggestions = useMemo(
     () => ({
       names: characterNames(script.elements),
-      locations: sceneLocations(script.elements),
-      times: sceneTimes(script.elements),
+      locations: sceneLocations(script.elements, terms),
+      times: sceneTimes(script.elements, writingPrefs.times, terms),
+      extensions: allExtensions(writingPrefs, terms.extensions),
+      terms,
     }),
-    [script.elements],
+    [script.elements, writingPrefs, terms],
   );
   const suggestionsRef = useRef(suggestions);
   suggestionsRef.current = suggestions;
@@ -146,7 +169,9 @@ export default function Editor({
         dispatch({ kind: 'setText', id, text });
         const el = elementsRef.current.find((e) => e.id === id);
         if (!el) return;
-        const promoted = promoteType(el.type, text);
+        const promoted = getWritingPrefs().autoTypes
+          ? promoteType(el.type, text, suggestionsRef.current.terms)
+          : null;
         if (promoted) dispatch({ kind: 'setType', id, type: promoted });
       },
 
@@ -204,7 +229,10 @@ export default function Editor({
         // A pasted title page names the script, but only when there is nothing
         // to overwrite — pasting mid-draft must not rename what you are writing.
         const current = scriptRef.current;
-        const unnamed = current.title.trim() === '' || current.title === 'Untitled';
+        // A new script is titled in whichever language the interface spoke then.
+        const unnamed =
+          current.title.trim() === '' ||
+          Object.values(LANGUAGES).some((l) => current.title === l.strings.common.untitled);
         const blank = current.elements.every((el) => el.text.trim() === '');
         if (!unnamed || !blank) return;
 
@@ -226,8 +254,17 @@ export default function Editor({
     [dispatch],
   );
 
-  const pages = useMemo(() => paginate(script.elements), [script.elements]);
-  const scenes = useMemo(() => sceneList(script.elements, pages), [script.elements, pages]);
+  const { elements, page } = script;
+  const scriptTerms = script.terms;
+  const pages = useMemo(
+    () => paginateScript({ elements, page, terms: scriptTerms }),
+    [elements, page, scriptTerms],
+  );
+  const linesPerPage = PAPERS[resolvePageSetup(page).paper].linesPerPage;
+  const scenes = useMemo(
+    () => sceneList(script.elements, pages, terms),
+    [script.elements, pages, terms],
+  );
   const pagesRef = useRef(pages);
   pagesRef.current = pages;
   const findOpenRef = useRef(findOpen);
@@ -238,11 +275,36 @@ export default function Editor({
   zoomRef.current = zoomResolved;
   const characters = useMemo(() => characterList(script.elements), [script.elements]);
   const words = useMemo(() => wordCount(script.elements), [script.elements]);
+
+  // Every change of length counts toward today's goal, whether or not one is
+  // set, so a goal set at lunchtime already knows about the morning.
+  useEffect(() => {
+    if (tutorial) return;
+    setGoal(recordWords(getGoal(), record.id, words, dayOf(new Date())));
+  }, [words, record.id, tutorial]);
+
+  const goal = useGoal();
+  const today = dayOf(new Date());
+  const goalProgress = goal.target > 0 ? { done: wordsToday(goal, today), target: goal.target } : null;
+
+  /**
+   * Continuous view: the same script laid out as a single endless page, so
+   * nothing breaks the flow. Real pages still drive page numbers, the scene
+   * list, the runtime and the PDF.
+   */
+  const flow = useMemo(() => {
+    if (!look.continuous) return null;
+    const options = paginateOptions(elements, resolvePageSetup(page), resolveTerms(scriptTerms));
+    return paginate(elements, { ...options, linesPerPage: Infinity, breakLabels: false });
+  }, [look.continuous, elements, page, scriptTerms]);
   const matches = useMemo(
     () => (findOpen ? findMatches(script.elements, query) : []),
     [findOpen, script.elements, query],
   );
-  const runtime = useMemo(() => formatRuntime(runtimeMinutes(pages)), [pages]);
+  const runtime = useMemo(
+    () => formatRuntime(runtimeMinutes(pages, linesPerPage)),
+    [pages, linesPerPage],
+  );
 
   // Autosave to IndexedDB, debounced, so a reload never loses work.
   // The last script known to be on disk; it starts as the one we were handed,
@@ -394,16 +456,17 @@ export default function Editor({
         const current = handleRef.current;
         if (current && !forcePicker) {
           await saveToHandle(current, scriptRef.current);
-          setFileNote(`wrote ${current.name}`);
+          setFileNote(getStrings().files.wrote(current.name));
         } else {
           const created = await saveAs(scriptRef.current);
           if (created) setHandle(created);
-          setFileNote(created ? `wrote ${created.name}` : 'downloaded');
+          const t = getStrings();
+          setFileNote(created ? t.files.wrote(created.name) : t.files.downloaded);
         }
       } catch (error) {
         // An aborted picker is the user changing their mind, not a failure.
         if ((error as DOMException)?.name === 'AbortError') return;
-        setFileNote('could not write the file');
+        setFileNote(getStrings().files.couldNotWrite);
       }
     }
 
@@ -411,11 +474,13 @@ export default function Editor({
       try {
         const result = await exportScript(scriptRef.current, format);
         setFileNote(
-          result.opened ? `exported ${result.name}` : `exported ${result.name} (popup blocked)`,
+          result.opened
+            ? getStrings().files.exported(result.name)
+            : getStrings().files.exportedBlocked(result.name),
         );
       } catch (error) {
         if ((error as DOMException)?.name === 'AbortError') return;
-        setFileNote('could not export that file');
+        setFileNote(getStrings().files.couldNotExport);
       }
     }
 
@@ -525,19 +590,21 @@ export default function Editor({
       ? ([...scenes].reverse().find((s) => s.index <= focusedIndex) ?? null)
       : (scenes[0] ?? null);
 
-  const fileLabel = handle ? handle.name : 'browser only';
+  const fileLabel = handle ? handle.name : t.infobar.browserOnly;
   const saveText = !persistent
-    ? 'not saved'
+    ? t.infobar.notSaved
     : saveState === 'saving'
-      ? 'saving…'
+      ? t.infobar.saving
       : saveState === 'dirty'
-        ? 'unsaved'
+        ? t.infobar.unsaved
         : savedAt
-          ? `saved ${new Date(savedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
-          : 'saved';
+          ? t.infobar.savedAt(
+              new Date(savedAt).toLocaleTimeString(t.locale, { hour: '2-digit', minute: '2-digit' }),
+            )
+          : t.infobar.saved;
 
   return (
-    <div className="app">
+    <div className="flex h-full flex-col overflow-hidden print:block! print:h-auto! print:overflow-visible!">
       <TopBar
         zoom={zoom}
         zoomResolved={zoomResolved}
@@ -552,10 +619,11 @@ export default function Editor({
         onExport={(format) => exportRef.current(format)}
       />
 
-      <div className="workspace">
+      <div className="flex min-h-0 grow print:block! print:min-h-0!">
         {scenesOpen && (
           <SceneNavigator
             scenes={scenes}
+            terms={terms}
             characters={characters}
             activeSceneNumber={currentScene ? currentScene.number : null}
             onSelect={(id) => dispatch({ kind: 'focus', id, offset: 0 })}
@@ -567,6 +635,8 @@ export default function Editor({
           spellcheck={spellcheck}
           onScale={setZoomResolved}
           pages={pages}
+          flow={flow}
+          font={look.font}
           script={script}
           caret={caret}
           actions={actions}
@@ -625,6 +695,8 @@ export default function Editor({
           sceneLabel={currentScene ? currentScene.label : null}
           runtime={runtime}
           words={words}
+          goal={goalProgress}
+          show={look.info}
           saveState={fileNote ?? saveText}
           fileLabel={fileLabel}
         />
@@ -651,6 +723,7 @@ export default function Editor({
           }}
           onChange={(patch: Partial<Script>) => dispatch({ kind: 'setMeta', patch })}
           onClose={() => setSettingsOpen(false)}
+          sample={sample}
         />
       )}
 

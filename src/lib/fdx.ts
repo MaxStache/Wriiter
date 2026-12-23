@@ -1,3 +1,4 @@
+import { resolveTerms } from './terms';
 import { groupElements } from './dual';
 import { element } from './types';
 import type { ElementType, Script, ScriptElement } from './types';
@@ -56,7 +57,7 @@ export function toFdx(script: Script): string {
   // Final Draft will go on editing.
   if (script.title.trim()) title.push(paragraph('Action', script.title, 'Center'));
   if (script.author.trim()) {
-    title.push(paragraph('Action', 'written by', 'Center'));
+    title.push(paragraph('Action', resolveTerms(script.terms).writtenBy, 'Center'));
     title.push(paragraph('Action', script.author, 'Center'));
   }
   if (script.basedOn.trim()) title.push(paragraph('Action', script.basedOn, 'Center'));
