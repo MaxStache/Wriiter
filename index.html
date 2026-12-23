@@ -16,10 +16,42 @@
       rel="stylesheet"
     />
     <title>Wriiter</title>
-    <script type="module" crossorigin src="/Wriiter/assets/index-C9oVjEXM.js"></script>
-    <link rel="stylesheet" crossorigin href="/Wriiter/assets/index-BSWif04X.css">
+    <script>
+      try {
+        if (localStorage.getItem('wriiter.theme') === 'dark') {
+          document.documentElement.setAttribute('data-theme', 'dark');
+        }
+      } catch {
+        /* private windows throw: stay light */
+      }
+    </script>
+    <style>.boot{letter-spacing:.2px;color:#afaba1;background:#eeedea;flex-direction:column;justify-content:center;align-items:center;gap:22px;font:600 13px/1 Inter,system-ui,sans-serif;animation:.3s .4s both boot-in;display:flex;position:fixed;inset:0}[data-theme=dark] .boot{color:#77736a;background:#121213}@keyframes boot-in{0%{opacity:0}}.boot-mask{width:160px;height:168px;position:relative;overflow:hidden}.boot-board{fill:currentColor;transform-origin:-10px 77px;animation:3.2s infinite boot-swing;position:absolute;top:7px;left:10px;overflow:visible}@keyframes boot-swing{0%,16%{transform:none}19%{transform:rotate(1.2deg)}23%,30%{animation-timing-function:ease-out;transform:none}34%{animation-timing-function:cubic-bezier(.55,0,.95,.45);transform:rotate(-4deg)}50%{transform:rotate(175deg)}50.1%,54%{animation-timing-function:cubic-bezier(.3,.6,.4,1);transform:rotate(-175deg)}74%{animation-timing-function:ease-in-out;transform:rotate(3deg)}82%{animation-timing-function:ease-in-out;transform:rotate(-1deg)}88%,to{transform:none}}.boot-arm{transform-box:view-box;transform-origin:12px 24px;animation:3.2s infinite boot-slam;transform:rotate(-30deg)}@keyframes boot-slam{0%,11%{animation-timing-function:cubic-bezier(.75,0,1,1);transform:rotate(-30deg)}17%{transform:rotate(0)}20%{animation-timing-function:ease-in;transform:rotate(-5deg)}23%,62%{animation-timing-function:cubic-bezier(.3,.7,.3,1);transform:rotate(0)}86%,to{transform:rotate(-30deg)}}@media (prefers-reduced-motion:reduce){.boot-board,.boot-arm{animation:none}}</style>
+    <script type="module" crossorigin src="/Wriiter/assets/index-HFTfYuUE.js"></script>
+    <link rel="stylesheet" crossorigin href="/Wriiter/assets/index-h2vtvMTl.css">
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <div class="boot">
+        <div class="boot-mask">
+          <svg class="boot-board" viewBox="0 -38 124 134" width="140" height="151" aria-hidden="true">
+            <defs>
+              <clipPath id="boot-arm"><rect x="10" y="12" width="100" height="10" rx="2.5" /></clipPath>
+              <clipPath id="boot-bar"><rect x="10" y="25" width="100" height="10" rx="2.5" /></clipPath>
+            </defs>
+            <rect x="10" y="38" width="100" height="56" rx="5" />
+            <g clip-path="url(#boot-bar)">
+              <polygon points="-8,25 2,25 8,35 -2,35" /><polygon points="10,25 20,25 26,35 16,35" /><polygon points="28,25 38,25 44,35 34,35" /><polygon points="46,25 56,25 62,35 52,35" /><polygon points="64,25 74,25 80,35 70,35" /><polygon points="82,25 92,25 98,35 88,35" /><polygon points="100,25 110,25 116,35 106,35" /><polygon points="118,25 128,25 134,35 124,35" />
+            </g>
+            <g class="boot-arm">
+              <g clip-path="url(#boot-arm)">
+                <polygon points="-8,12 2,12 -4,22 -14,22" /><polygon points="10,12 20,12 14,22 4,22" /><polygon points="28,12 38,12 32,22 22,22" /><polygon points="46,12 56,12 50,22 40,22" /><polygon points="64,12 74,12 68,22 58,22" /><polygon points="82,12 92,12 86,22 76,22" /><polygon points="100,12 110,12 104,22 94,22" /><polygon points="118,12 128,12 122,22 112,22" />
+              </g>
+            </g>
+            <circle cx="12" cy="23.5" r="3.2" />
+          </svg>
+        </div>
+        <div>Wriiter</div>
+      </div>
+    </div>
   </body>
 </html>
